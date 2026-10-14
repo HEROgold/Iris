@@ -166,6 +166,14 @@ def make_hint_slots(candidates: list[HintNpc]) -> list[HintNpc]:
     return hint_slots()
 
 
-HINT_FLAGS = tuple(range(227, 240))
-"""One event flag per hint NPC, set when you talk to it. 220-239 is the one block no vanilla script uses; 220-226 are
-Iris's FOUND_* flags (``enums.flags.EventFlag``), so 227-239 are left: at most 13 hint NPCs."""
+HINT_FLAGS = (17, 18, 19, 20, 61, 82, *range(227, 239))
+"""One event flag per hint NPC, set when you talk to it: at most 18 hint NPCs (Iris-Dev#72).
+
+These are ``EventFlag.free_flags()``: the flags below the scratch flags (240-255) that no vanilla script sets or tests
+and that Iris hasn't named (220-226 are its FOUND_* flags). Two free flags are left out:
+
+- 0, as too risky: a zeroed or missing operand reads as flag 0.
+- 239, which is kept for the locked Arrow (Iris-Dev#70).
+
+The open world hands its boss NPCs free flags from 0x20-0x6F (``open_world.bosses``), so 61 or 82 may be a boss's
+there. The data export drops any flag a placed boss uses from that build's ``HINT_FLAGS``."""

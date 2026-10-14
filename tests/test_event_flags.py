@@ -5,6 +5,7 @@ import re
 import pytest
 
 from iris.enums.flags import GOAL_FLAG, SCRATCH_FLAGS_START, VANILLA_UNNAMED_FLAGS, EventFlag
+from iris.patches.archipelago.overworld.hint_npcs import HINT_FLAGS
 from iris.structures.event_script.dump import dump_all
 from tests.reset_file import reset_file
 
@@ -12,6 +13,8 @@ from tests.reset_file import reset_file
 FOUND_FLAGS = [flag for flag in EventFlag if flag.name.startswith("FOUND_")]
 GRANT_FLAGS = [EventFlag.RECEIVED_EAR_JEWEL, EventFlag.RECEIVED_DRAGON_EGG_MERIX, EventFlag.RECEIVED_ENGINE]
 """Iris' flags for the grants vanilla left without one (Iris-Dev#22)."""
+ARROW_FLAG = 239
+"""Kept for the locked Arrow (Iris-Dev#70)."""
 
 # 1A/1B set/clear, 15/6A branch on a flag; the 14 chain's flag sub-codes are handled in _vanilla_flags.
 _SINGLE = re.compile(r"^\s+[0-9A-F]{4}\. (?:1A|1B|15|6A)\(([0-9A-F]{2})\b", re.MULTILINE)
@@ -77,3 +80,15 @@ def test_found_flags_are_below_the_scratch_flags() -> None:
 
 def test_goal_is_daos_defeated() -> None:
     assert GOAL_FLAG == EventFlag.DAOS_DEFEATED == 115
+
+
+def test_hint_flags_are_free(vanilla_flags: set[int]) -> None:
+    """Iris-Dev#72: the hint NPCs' flags are unused by vanilla and Iris, below the scratch flags, and leave 239 free."""
+    flags = set(HINT_FLAGS)
+    assert len(flags) == len(HINT_FLAGS) == 18
+    assert not flags & vanilla_flags
+    assert not flags & {int(flag) for flag in [*FOUND_FLAGS, *GRANT_FLAGS]}
+    assert not flags & {int(flag) for flag in EventFlag}
+    assert ARROW_FLAG not in flags
+    assert all(flag < SCRATCH_FLAGS_START for flag in flags)
+    assert flags <= set(EventFlag.free_flags())
