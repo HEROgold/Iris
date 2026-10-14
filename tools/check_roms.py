@@ -43,6 +43,9 @@ RESULTS = EMULATOR / "RESULTS.md"
 DEBUG_CHECK = 0xFB55
 DEBUG_BYTES = bytes.fromhex("CDFB09")
 DEFAULT_TIMEOUT = 300
+MESEN_SAVES = Path.home() / "Documents" / "Mesen2" / "Saves"
+"""Mesen keeps a ROM's battery save here as ``<rom stem>.srm``. A save left by an earlier run puts Continue on the title
+screen, and the Lua scripts' A press then loads it instead of starting a new game, so each run starts without one."""
 RESULTS_HEADER = (
     "# Emulator check results\n"
     "\n"
@@ -185,6 +188,7 @@ def build_rom(check: Check, variant: str, vanilla: Path, out: Path) -> str | Non
 
 def run_mesen(mesen: Path, rom: Path, lua: Path, output: Path, timeout: int) -> int | None:
     """Run ``lua`` on ``rom`` in Mesen's test runner, output to ``output``; the exit code, or None on a timeout."""
+    (MESEN_SAVES / f"{rom.stem}.srm").unlink(missing_ok=True)
     command = f'"{mesen}" --testRunner "{rom}" "{lua}" > "{output}" 2>&1'
     # cmd's redirect is the only way to get Mesen's stdout; a string, as a list would escape the quotes for cmd
     process = subprocess.Popen(f'cmd /s /c "{command}"')
