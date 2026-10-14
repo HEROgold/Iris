@@ -452,6 +452,10 @@ class EventFlag(IntEnum):
     RECEIVED_DRAGON_EGG_MERIX = 165  # 3F-B-1B
     RECEIVED_ENGINE = 189  # D6-C-02
 
+    # The locked Arrow (new, Iris-Dev#70): with the config block's AP_OPT_LOCKED_ARROW on, Maxim can't fire the Arrow
+    # until this is set, by receiving the Arrow (or the first Progressive Arrow). No vanilla script touches it.
+    RECEIVED_ARROW = 239
+
     @classmethod
     def name_of(cls, index: int) -> str:
         """Return the flag's name: ``VANILLA_XX`` for a used flag with no name, ``FREE_XX`` for a blank one."""

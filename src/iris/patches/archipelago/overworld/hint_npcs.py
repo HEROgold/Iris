@@ -173,7 +173,7 @@ These are ``EventFlag.free_flags()``: the flags below the scratch flags (240-255
 and that Iris hasn't named (220-226 are its FOUND_* flags). Two free flags are left out:
 
 - 0, as too risky: a zeroed or missing operand reads as flag 0.
-- 239, which is kept for the locked Arrow (Iris-Dev#70).
+- 239, the locked Arrow's ``EventFlag.RECEIVED_ARROW`` (Iris-Dev#70).
 
 The open world hands its boss NPCs free flags from 0x20-0x6F (``open_world.bosses``), so 61 or 82 may be a boss's
 there. The data export drops any flag a placed boss uses from that build's ``HINT_FLAGS``."""

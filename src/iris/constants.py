@@ -73,6 +73,9 @@ SCENARIO_ITEMS_CODE_REGION = range(0x341A00, 0x341B00)
 """archipelago/overworld/scenario_items.asm: the scenario-item removal mode (Iris-Dev#26)."""
 BLUE_CHESTS_CODE_REGION = range(0x341B00, 0x341C00)
 """archipelago/overworld/blue_chests.asm: Ancient Cave blue chests as count-based checks (Iris-Dev#21)."""
+LOCKED_ARROW_CODE_REGION = range(0x341D00, 0x341E00)
+"""archipelago/overworld/locked_arrow.asm: the Arrow can't be fired until it is received (Iris-Dev#70). Check ROMs'
+test harnesses use 0x341C00-0x341D00 and 0x341E00 up."""
 
 # --- Reserved space: RealCritical fix_cave_chest_table --------------------------------------------
 # 71-byte hook body at headerless 0x30D820 (SNES $E1:D820); the patched code at 0x19176 jumps to $E1:D84A.
@@ -132,7 +135,10 @@ AP_OPT_BOSS_STRENGTH = 0x36004C
 AP_OPT_BOSS_LEVELS = 0x36004D
 """39 bytes: per boss formation, the level its monsters are scaled to in mode 2 (0 = unchanged)."""
 AP_OPT_BOSS_LEVELS_SIZE = 39
-AP_OPT_RESERVED = 0x360074
+AP_OPT_LOCKED_ARROW = 0x360074
+"""1 byte: the locked Arrow (locked_arrow.asm, Iris-Dev#70): 0 off, 1 Maxim can't fire the Arrow until it is received
+(event flag 239, EventFlag.RECEIVED_ARROW)."""
+AP_OPT_RESERVED = 0x360075
 """Reserved option bytes up to the end of the 64-byte option area."""
 
 AP_HINT_HEADER_OFFSET = 0x360080
@@ -162,6 +168,7 @@ RESERVED_REGIONS = [
     REMOTE_ITEMS_CODE_REGION,
     SCENARIO_ITEMS_CODE_REGION,
     BLUE_CHESTS_CODE_REGION,
+    LOCKED_ARROW_CODE_REGION,
 ]
 """Every fixed ROM-expansion reservation, checked for overlaps by helpers.rom_expansion.assert_no_overlaps."""
 

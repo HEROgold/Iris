@@ -11,6 +11,7 @@ from iris.patches.archipelago.overworld.config_block import write_config_block
 from iris.patches.archipelago.overworld.docks import nearest_docks
 from iris.patches.archipelago.overworld.hint_npcs import HintNpc, make_hint_slots
 from iris.patches.archipelago.overworld.key_items import apply_key_items
+from iris.patches.archipelago.overworld.locked_arrow import apply_locked_arrow, arrow_defines, write_locked_arrow
 from iris.patches.archipelago.overworld.remote_items import apply_remote_items
 from iris.patches.archipelago.overworld.scenario_items import apply_scenario_item_mode, write_scenario_item_mode
 from iris.patches.HEROgold.start_capsule import SPECIES_COUNT, default_name
@@ -22,7 +23,8 @@ RX_ASM = Path(__file__).parent / "rx.asm"
 def apply_overworld_basepatch(hint_npcs: list[HintNpc]) -> None:
     """The hint slots, the config block header, receiving items and key items (rx.asm), the key-item slots, chests and
     grants holding the AP item (remote_items.asm), the scenario-item removal mode (scenario_items.asm, vanilla removals
-    by default), Ancient Cave blue chests as checks (blue_chests.asm, off by default) and the AP item.
+    by default), Ancient Cave blue chests as checks (blue_chests.asm, off by default), the locked
+    Arrow (locked_arrow.asm, off by default) and the AP item.
 
     The last asar run (the AP item's sprite) fixes the checksum.
     """
@@ -34,6 +36,7 @@ def apply_overworld_basepatch(hint_npcs: list[HintNpc]) -> None:
         "blue_chests": f"${AP_SRAM_BLUE_CHESTS:06X}",
         "blue_chests_saved": f"${AP_SRAM_BLUE_CHESTS_SAVED:06X}",
         "blue_chest_count": f"${address_to_lorom(AP_OPT_BLUE_CHEST_COUNT):06X}",
+        **arrow_defines(),
     }
     apply_asm_patch(RX_ASM, defines=defines, code_region=RX_CODE_REGION)
     apply_key_items()
@@ -42,6 +45,8 @@ def apply_overworld_basepatch(hint_npcs: list[HintNpc]) -> None:
     apply_scenario_item_mode()
     write_blue_chests()
     apply_blue_chests()
+    write_locked_arrow()
+    apply_locked_arrow()
     apply_ap_item()
 
 

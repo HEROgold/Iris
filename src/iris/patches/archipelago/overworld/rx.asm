@@ -9,7 +9,9 @@
 ; $F0:1FFF); the per-slot areas serve up to 8 save slots.
 ;
 ; Defines: !blue_chests / !blue_chests_saved (AP_SRAM_BLUE_CHESTS / _SAVED), !blue_chest_count
-; (AP_OPT_BLUE_CHEST_COUNT, u16).
+; (AP_OPT_BLUE_CHEST_COUNT, u16), and locked_arrow.arrow_defines(): !locked_arrow (AP_OPT_LOCKED_ARROW),
+; !received_arrow_byte / !received_arrow_bit (flag 239), !arrow_item (425). With the locked Arrow on, a received Arrow
+; sets flag 239 instead of giving a second Arrow (Iris-Dev#70, key_items.asm's ReceiveArrow).
 ;
 ; SRAM (bank $F0 = $70):
 ;   $F0:27C0  u16 per save slot: saved blue-chest counter (AP_SRAM_BLUE_CHESTS_SAVED)
@@ -76,6 +78,12 @@ RX:
     jsr ReceiveSpecial      ; a character, capsule or maiden (rx_specials.asm)
     bra +
 .item:
+    cmp.w #!arrow_item
+    bne .give
+    jsr ReceiveArrow        ; key_items.asm: with the locked Arrow on, sets flag 239 instead (C set)
+    bcs +
+    lda.w #!arrow_item
+.give:
     sta $7FD4EF             ; give it as a chest's item
     sep #$20
     jsl $8EC1EF             ; chest routine, without the chest animation

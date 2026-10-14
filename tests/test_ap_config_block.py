@@ -19,6 +19,7 @@ def _option_fields() -> list[tuple[str, int, int]]:
         ("blue_chests_enabled", c.AP_OPT_BLUE_CHESTS_ENABLED, 1),
         ("blue_chest_count", c.AP_OPT_BLUE_CHEST_COUNT, 2),
         ("death_link", c.AP_OPT_DEATH_LINK, 1),
+        ("locked_arrow", c.AP_OPT_LOCKED_ARROW, 1),
         ("opt_reserved", c.AP_OPT_RESERVED, c.AP_OPTIONS_OFFSET + c.AP_OPTIONS_SIZE - c.AP_OPT_RESERVED),
     ]
 

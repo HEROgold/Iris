@@ -63,6 +63,13 @@ def test_grant_flags_are_unused_by_vanilla(vanilla_flags: set[int]) -> None:
     assert all(flag < SCRATCH_FLAGS_START for flag in GRANT_FLAGS)
 
 
+def test_arrow_flag_is_unused_by_vanilla(vanilla_flags: set[int]) -> None:
+    """Iris-Dev#70: flag 239, set when the locked Arrow is received, is one no vanilla script touches."""
+    assert ARROW_FLAG == 239
+    assert ARROW_FLAG not in vanilla_flags
+    assert ARROW_FLAG < SCRATCH_FLAGS_START
+
+
 def test_free_flags_are_unused_by_vanilla(vanilla_flags: set[int]) -> None:
     assert not set(EventFlag.free_flags()) & vanilla_flags
 
