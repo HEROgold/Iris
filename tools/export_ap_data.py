@@ -62,6 +62,7 @@ from iris.structures.event_script.event_patch import measure_event_patch, resolv
 from iris.structures.event_script.dump import _signature
 from iris.structures.item import Item
 from iris.structures.key_doors import key_doors
+from iris.structures.shop import Shop
 from iris.structures.zone import Zone
 from iris.structures.zone_data_pointers import zone_data_pointers
 from iris.tables import ChestObject, ItemNameObject, ItemObject, select
@@ -83,20 +84,58 @@ CHEST_OPENED_BITS = 0x7E093B
 """WRAM bitfield of opened chests, indexed by chest number (docs/ap/chest_opened_bits.md)."""
 
 
-def _classification(index: int, item: Item) -> str:
+def _shop_wares() -> frozenset[int]:
+    """Index of every item a vanilla shop sells (``iris.lookups.shops``; import it with the vanilla ROM open)."""
+    from iris.lookups.shops import Shops  # noqa: PLC0415  (decodes the ROM at import)
+
+    shops = (shop for shop in vars(Shops).values() if isinstance(shop, Shop))
+    return frozenset(
+        ware.index
+        for shop in shops
+        for section in getattr(shop, "shop_sections", ())
+        for ware in section.items
+        if isinstance(ware, Item)
+    )
+
+
+def _equipable(item: Item) -> bool:
+    return Usability.EQUIPABLE in item.usability
+
+
+def _classification(index: int, item: Item, shop_wares: frozenset[int] | None = None) -> str:
+    """The item's Archipelago classification (Iris-Dev#68).
+
+    - "progression": the tools (Hook, Bomb, Arrow, Fire arrow, Hammer) and the used scenario items.
+    - "useful": equipment worth finding: equipable, not cursed, and sold in no vanilla shop (shop stock is the
+      "commonly available" test, so a shop weapon is filler however strong it is).
+    - "filler": everything else, including shop equipment and the cursed copies.
+
+    ``shop_wares`` is ``_shop_wares()``, read when not given.
+    """
     if index in TOOLS or (index in SCENARIO_ITEMS and index not in UNUSED_ITEM_SLOTS and index != AP_ITEM_INDEX):
         return "progression"
-    if Usability.EQUIPABLE in item.usability:
+    if shop_wares is None:
+        shop_wares = _shop_wares()
+    if _equipable(item) and Usability.CURSED not in item.usability and index not in shop_wares:
         return "useful"
     return "filler"
 
 
 def _items() -> list[tuple[int, str, str]]:
+    shop_wares = _shop_wares()
     rows = []
     for index in range(ItemObject.count):
         item = Item.from_index(index)
-        rows.append((index, item.name_pointer.name.strip(), _classification(index, item)))
+        rows.append((index, item.name_pointer.name.strip(), _classification(index, item, shop_wares)))
     return rows
+
+
+def _equipment() -> tuple[int, ...]:
+    """Every equipable item's index but the tools (progression): the pool the apworld's UsefulItems option draws
+    random equipment from, cursed copies and shop stock included."""
+    return tuple(
+        index for index in range(ItemObject.count) if _equipable(Item.from_index(index)) and index not in TOOLS
+    )
 
 
 def _chests() -> list[tuple[int, int | None, str | None, int, int, int]]:
@@ -416,6 +455,8 @@ def render(vanilla: bytes, options: Options = OPTIONS) -> str:
         'regenerate it instead of editing. Offsets are headerless ROM offsets."""\n',
         "# (item index, name, classification)",
         f"ITEMS = {pformat(_items(), width=120)}\n",
+        "# Every equipable item but the tools (cursed copies and shop stock included), for random-equipment filler.",
+        f"EQUIPMENT = {pformat(_equipment(), width=120, compact=True)}\n",
         f"TOOLS = {tuple(TOOLS)!r}",
         f"SCENARIO_ITEMS = {tuple(i for i in SCENARIO_ITEMS if i not in UNUSED_ITEM_SLOTS and i != AP_ITEM_INDEX)!r}",
         f"AP_ITEM_INDEX = {AP_ITEM_INDEX}",
