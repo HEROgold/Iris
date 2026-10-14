@@ -42,3 +42,7 @@ Appended by `tools/check_roms.py` (Iris-Dev#27), one row per variant per run.
 | 2026-10-14 22:28 | 452f712+dirty | start_vehicles | start_vehicles_ap | PASS | 0 |
 | 2026-10-14 22:28 | 452f712+dirty | start_vehicles | start_vehicles_ap-jade | PASS | 0 |
 | 2026-10-14 22:28 | 452f712+dirty | start_vehicles | start_vehicles_ap-engine | PASS | 0 |
+| 2026-10-14 23:11 | 0145da9+dirty | blue_chests | blue_chests_2 | PASS | 0 |
+| 2026-10-14 23:11 | 0145da9+dirty | blue_chests | blue_chests_0 | PASS | 0 |
+| 2026-10-14 23:11 | 0145da9+dirty | scenario_items | scenario_items_0 | PASS | 0 |
+| 2026-10-14 23:11 | 0145da9+dirty | scenario_items | scenario_items_1 | PASS | 0 |
