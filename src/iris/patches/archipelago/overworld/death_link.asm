@@ -17,8 +17,9 @@
 ; 8 bytes each. The first monster in the formation ($FF = an empty slot) + 1 goes to the SRAM TX byte for the client,
 ; which sends the death and clears it; death link's own battle (type $FE, !death_link_formation) is skipped.
 ;
-; RX (field main loop): rx.asm's MainLoop ($83:BC16, the field idle point that also gives received items: world map,
-; towns and dungeons) calls DeathLinkRX first. When the client has set the SRAM RX byte, it clears it and, with the
+; RX (field main loop): rx.asm's MainLoop ($83:BC16, the field idle point that also gives received items, in towns and
+; dungeons; it doesn't run on the world map, so a death received there waits for the next town or dungeon) calls
+; DeathLinkRX first. When the client has set the SRAM RX byte, it clears it and, with the
 ; option on, sets every character's status to dead ($04 at $0BBC + n*$BE), selects battle type $FE with the
 ; Demise-only global formation and calls $83:83EB, as lufia2ac does. The dead party loses at once and the game goes to
 ; Game Over through the TX hook, which skips the death link battle so the death isn't sent back.
