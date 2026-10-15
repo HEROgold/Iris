@@ -141,16 +141,7 @@ def _swap_new_game_party(leader: int) -> None:
         script.dirty = True
         MapEvent.from_index(int(OPENING[:2], 16)).write()
         return
-    # Room for new lines: every line and local jump target times 0x10 (lines are labels; the compiler lays out bytes).
-    for instruction in script.instructions:
-        instruction.line *= 0x10
-        instruction.operands = [
-            Address(op.offset * 0x10) if isinstance(op, Address) and op.is_local else op for op in instruction.operands
-        ]
-    last = script.instructions[-1]
-    if last.opcode != END:
-        msg = f"{OPENING} doesn't end with END any more; the party swap has no place to go."
-        raise ValueError(msg)
+    last = _end_with_room(script, "the party swap")
     at = last.line - 0x0F
     swap = [
         Instruction(at, BRANCH_ON_FLAG, [party_flag_of(leader), Address(last.line)]),
@@ -163,6 +154,39 @@ def _swap_new_game_party(leader: int) -> None:
     script.instructions[index:index] = swap
     script.dirty = True
     MapEvent.from_index(int(OPENING[:2], 16)).write()
+
+
+def restore_maxim_party_flag() -> None:
+    """Give the first scene back vanilla's last command before its END, setting Maxim's party flag.
+
+    absynnonym's max-world-clock opening (``04-B-01``) leaves it out. The party swap after it (:func:`_swap_new_game_party`)
+    then takes Maxim for absent while he leads: he joins, then leaves, and the game starts with an empty party, an
+    invisible Maxim who can't move (Iris-Dev#87).
+    """
+    script = resolve_or_create(OPENING)
+    flag = party_flag_of(MAXIM)
+    if any(ins.opcode == SET_FLAG and ins.operands == [flag] for ins in script.instructions):
+        return
+    last = _end_with_room(script, "Maxim's party flag")
+    index = script.instructions.index(last)
+    script.instructions.insert(index, Instruction(last.line - 0x08, SET_FLAG, [flag]))
+    script.dirty = True
+    MapEvent.from_index(int(OPENING[:2], 16)).write()
+
+
+def _end_with_room(script: EventScript, what: str) -> Instruction:
+    """``script``'s END, with room for new lines before it: every line and local jump target times 0x10 (lines are
+    labels; the compiler lays out bytes)."""
+    for instruction in script.instructions:
+        instruction.line *= 0x10
+        instruction.operands = [
+            Address(op.offset * 0x10) if isinstance(op, Address) and op.is_local else op for op in instruction.operands
+        ]
+    last = script.instructions[-1]
+    if last.opcode != END:
+        msg = f"{OPENING} doesn't end with END any more; {what} has no place to go."
+        raise ValueError(msg)
+    return last
 
 
 SWAP_OPCODES = (BRANCH_ON_FLAG, JOIN, SET_FLAG, LEAVE, CLEAR_FLAG, END)

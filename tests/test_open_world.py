@@ -148,6 +148,26 @@ def test_escapable_dungeons(source: bytes) -> None:
         assert bits <= ({NO_ESCAPE} if index in INESCAPABLE_MAPS else {0}), hex(index)
 
 
+def test_opening_keeps_maxim_with_him_leading(source: bytes) -> None:
+    """The first scene sets Maxim's party flag before the reserved swap, so with Maxim leading the swap jumps to END
+    instead of making him join and leave (Iris-Dev#87)."""
+    _open(source)
+    apply_open_world(reserve=True)
+    reset_map_events()
+    script = resolve_or_create(OPENING)
+    opcodes = [(ins.opcode, ins.operands[:1]) for ins in script.instructions[-7:]]
+    assert opcodes == [
+        (0x1A, [party_flag_of(0)]),
+        (0x15, [party_flag_of(0)]),
+        (0x2B, [0]),
+        (0x1A, [party_flag_of(0)]),
+        (0x2C, [0]),
+        (0x1B, [party_flag_of(0)]),
+        (0x00, []),
+    ]
+    assert script.instructions[-6].operands[1].offset == script.instructions[-1].line
+
+
 @pytest.mark.parametrize("leader", [3, 4])  # Artea gets a new town sprite; Tia's party flag isn't index + 1
 def test_leader(source: bytes, leader: int) -> None:
     """The first scene ends with the leader joining and Maxim leaving; the overworld sprite follows the leader."""

@@ -11,7 +11,7 @@ from functools import partial
 from pathlib import Path
 
 from iris.logger import iris
-from iris.patches.open_world.leader import reserve_leader_room
+from iris.patches.open_world.leader import reserve_leader_room, restore_maxim_party_flag
 from iris.structures.event_script.compiler import compile_script
 from iris.structures.event_script.containers import MapEvent
 from iris.structures.event_script.event_patch import apply_event_patch_file, measure_event_patch, resolve_or_create
@@ -124,6 +124,7 @@ def apply_open_world(extras: Iterable[str] = (), *, reserve: bool = False) -> No
             raise ValueError(msg)
     iris.info("Applying open world.")
     apply_event_patch_file(MAX_WORLD_CLOCK)
+    restore_maxim_party_flag()
     apply_event_patch_file(OPEN_WORLD / "base.txt")
     if reserve:
         reserve_extras_room()
