@@ -79,6 +79,8 @@ test harnesses use 0x341C00-0x341D00."""
 DEATH_LINK_CODE_REGION = range(0x341E00, 0x342000)
 """archipelago/overworld/death_link.asm: a party wipe sends a death, a received death forces a lost battle (Iris-Dev#48).
 DeathLinkRX sits at the region's start: rx.asm's MainLoop calls it there."""
+CAPSULE_LOCATIONS_CODE_REGION = range(0x342000, 0x342100)
+"""archipelago/overworld/capsule_locations.asm: capsule finds become locations in the linear game (Iris-Dev#47)."""
 
 # --- Reserved space: RealCritical fix_cave_chest_table --------------------------------------------
 # 71-byte hook body at headerless 0x30D820 (SNES $E1:D820); the patched code at 0x19176 jumps to $E1:D84A.
@@ -148,7 +150,11 @@ AP_OPT_BOSS_LEVELS_SIZE = 39
 AP_OPT_LOCKED_ARROW = 0x360074
 """1 byte: the locked Arrow (locked_arrow.asm, Iris-Dev#70): 0 off, 1 Maxim can't fire the Arrow until it is received
 (event flag 239, EventFlag.RECEIVED_ARROW)."""
-AP_OPT_RESERVED = 0x360075
+AP_OPT_CAPSULE_LOCATIONS = 0x360075
+"""1 byte: capsule locations (capsule_locations.asm, Iris-Dev#47; the linear base patch only): 0 off, 1 the seven capsule
+finds don't give their capsule (event opcode 81 does nothing; the scene's story flag reports the location) and a received
+capsule doesn't set its story flag (rx_specials.asm's ReceiveCapsule)."""
+AP_OPT_RESERVED = 0x360076
 """Reserved option bytes up to the end of the 64-byte option area."""
 
 AP_HINT_HEADER_OFFSET = 0x360080
@@ -180,6 +186,7 @@ RESERVED_REGIONS = [
     BLUE_CHESTS_CODE_REGION,
     LOCKED_ARROW_CODE_REGION,
     DEATH_LINK_CODE_REGION,
+    CAPSULE_LOCATIONS_CODE_REGION,
 ]
 """Every fixed ROM-expansion reservation, checked for overlaps by helpers.rom_expansion.assert_no_overlaps."""
 

@@ -7,6 +7,11 @@ from iris.helpers.addresses import address_to_lorom
 from iris.patcher import apply_asm_patch
 from iris.patches.archipelago.overworld.ap_item import apply_ap_item
 from iris.patches.archipelago.overworld.blue_chests import apply_blue_chests, write_blue_chests
+from iris.patches.archipelago.overworld.capsule_locations import (
+    apply_capsule_locations,
+    capsule_locations_define,
+    write_capsule_locations,
+)
 from iris.patches.archipelago.overworld.config_block import write_config_block
 from iris.patches.archipelago.overworld.death_link import apply_death_link, death_link_rx, write_death_link
 from iris.patches.archipelago.overworld.docks import nearest_docks
@@ -21,11 +26,12 @@ from iris.patches.HEROgold.start_capsule import SPECIES_COUNT, default_name
 RX_ASM = Path(__file__).parent / "rx.asm"
 
 
-def apply_overworld_basepatch(hint_npcs: list[HintNpc]) -> None:
+def apply_overworld_basepatch(hint_npcs: list[HintNpc], *, open_world: bool = False) -> None:
     """The hint slots, the config block header, receiving items and key items (rx.asm), the key-item slots, chests and
     grants holding the AP item (remote_items.asm), the scenario-item removal mode (scenario_items.asm, vanilla removals
     by default), Ancient Cave blue chests as checks (blue_chests.asm, off by default), the locked
-    Arrow (locked_arrow.asm, off by default), death link (death_link.asm, off by default) and the AP item.
+    Arrow (locked_arrow.asm, off by default), death link (death_link.asm, off by default), in the linear game only capsule
+    finds as locations (capsule_locations.asm, off by default) and the AP item.
 
     The last asar run (the AP item's sprite) fixes the checksum.
     """
@@ -39,6 +45,7 @@ def apply_overworld_basepatch(hint_npcs: list[HintNpc]) -> None:
         "blue_chest_count": f"${address_to_lorom(AP_OPT_BLUE_CHEST_COUNT):06X}",
         "death_link_rx": death_link_rx(),
         **arrow_defines(),
+        **capsule_locations_define(),
     }
     apply_asm_patch(RX_ASM, defines=defines, code_region=RX_CODE_REGION)
     apply_key_items()
@@ -51,6 +58,9 @@ def apply_overworld_basepatch(hint_npcs: list[HintNpc]) -> None:
     apply_locked_arrow()
     write_death_link()
     apply_death_link()
+    write_capsule_locations()
+    if not open_world:
+        apply_capsule_locations()
     apply_ap_item()
 
 

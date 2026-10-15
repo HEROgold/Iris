@@ -81,6 +81,13 @@ CHECKS: tuple[Check, ...] = (
         {"blue_chests_2": ("2",), "blue_chests_0": ("0",)},
     ),
     Check(
+        "capsules",
+        """Iris-Dev#47: with capsule locations on, the Armor Dog scene sets story flag 16 (the location) but its 81
+        opens no naming menu and gives no capsule, and a received $0211 makes Shaggy owned without setting flag 9;
+        off, the scene gives Armor Dog and a received Shaggy sets flag 9.""",
+        {"capsules_on": ("on",), "capsules_off": ("off",)},
+    ),
+    Check(
         "death_link",
         """Iris-Dev#48: with death link on, a lost battle (a map monster, a boss) leaves its first monster + 1 in the
         SRAM TX byte, and a received death (SRAM RX byte) kills the party in a Demise-only battle that ends in Game

@@ -6,12 +6,13 @@
 ;               ($80:A5C8: JSL $81F723, which fills a free slot of $0A7B and counts it in $0A7A; add it to the order list at
 ;               $0926; JSL $848204, the party/tool object refresh) and its party flag is set.
 ;   $0210 + s   capsule species s (0 Foomy .. 6 Armor Dog): owned, at its start level, under its default name, with
-;               its story flag set; with no capsule in the party it also becomes the active one, the way
+;               its story flag set (not with capsule locations on, see ReceiveCapsule); with no capsule in the party it also becomes the active one, the way
 ;               start_capsule.asm gives one (see there for each step).
 ;   $0220 + m   maiden m (0 Lisa, 1 Marie, 2 Clare): her flag (0x1A + m), which the Portravia lab
 ;               dock that flies to Doom Island reads (open_world/base.txt, A2-D-0A).
 ;
-; Defines (rx_specials.py): !capsule_names, 35 bytes: each species' 5-byte default name.
+; Defines (basepatch.py): !capsule_names, 35 bytes: each species' 5-byte default name; !capsule_locations, the SNES
+; address of AP_OPT_CAPSULE_LOCATIONS (capsule_locations.capsule_locations_define()).
 ; On entry: A 16-bit holding the id, X 16-bit; returns with A 8-bit.
 
 !flags          = $077E         ; absolute: the main loop runs with DBR $83, whose $0000-$1FFF is low WRAM
@@ -104,7 +105,12 @@ ReceiveCharacter:
     rts
 
 ; X = species (16-bit), A 8-bit.
+; With the capsule locations byte (!capsule_locations, AP_OPT_CAPSULE_LOCATIONS) at 1 the story flag is left alone: in
+; the linear game it is the spot's location (capsule_locations.asm), so setting it would hide the spot and check it.
+; Open world never sets the byte, so it keeps setting the flag.
 ReceiveCapsule:
+    lda.l !capsule_locations
+    bne .no_flag
     lda.l CapsuleFlagOffset,x
     rep #$20
     and.w #$00FF
@@ -113,6 +119,7 @@ ReceiveCapsule:
     lda !flags,y
     ora.l CapsuleFlagMask,x
     sta !flags,y                ; its story flag: the join scene won't give it again
+.no_flag:
     lda.b #$01
     sta.l $7E11BB,x             ; owned
     lda.l $8EE4C4,x

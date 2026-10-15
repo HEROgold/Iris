@@ -273,7 +273,7 @@ def build(source: Path | bytes, options: Options) -> bytes:
     # randomize_chest_locations()   # shuffle WHERE chests sit, within each map
 
     if options.archipelago:
-        apply_overworld_basepatch(hint_npcs)
+        apply_overworld_basepatch(hint_npcs, open_world=options.open_world)
         # Encounter scaling is off until the world's tokens switch it on (Iris-Dev#25); a CLI band switches it on here.
         band = options.scale_encounters or AP_DEFAULT_BAND
         write_ap_scaling_defaults(*band, enabled=options.scale_encounters is not None)
