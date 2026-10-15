@@ -13,6 +13,7 @@ from iris.patches.archipelago.overworld.capsule_locations import (
     write_capsule_locations,
 )
 from iris.patches.archipelago.overworld.config_block import write_config_block
+from iris.patches.archipelago.overworld.cutscene_guard import apply_cutscene_guard
 from iris.patches.archipelago.overworld.death_link import apply_death_link, death_link_rx, write_death_link
 from iris.patches.archipelago.overworld.docks import nearest_docks
 from iris.patches.archipelago.overworld.hint_npcs import HintNpc, make_hint_slots
@@ -31,7 +32,8 @@ def apply_overworld_basepatch(hint_npcs: list[HintNpc], *, open_world: bool = Fa
     grants holding the AP item (remote_items.asm), the scenario-item removal mode (scenario_items.asm, vanilla removals
     by default), Ancient Cave blue chests as checks (blue_chests.asm, off by default), the locked
     Arrow (locked_arrow.asm, off by default), death link (death_link.asm, off by default), in the linear game only capsule
-    finds as locations (capsule_locations.asm, off by default) and the AP item.
+    finds as locations (capsule_locations.asm, off by default), skipping cutscene commands on absent party members
+    (cutscene_guard.asm) and the AP item.
 
     The last asar run (the AP item's sprite) fixes the checksum.
     """
@@ -61,6 +63,7 @@ def apply_overworld_basepatch(hint_npcs: list[HintNpc], *, open_world: bool = Fa
     write_capsule_locations()
     if not open_world:
         apply_capsule_locations()
+    apply_cutscene_guard()
     apply_ap_item()
 
 

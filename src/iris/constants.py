@@ -3,7 +3,7 @@ from iris.enums.patches import Patch
 
 PROJECT_NAME = "Iris"
 VERSION = "0.1"
-AUTHORS = [{"name":"HEROgold", "email":""}]
+AUTHORS = [{"name": "HEROgold", "email": ""}]
 DESCRIPTION = "A Lufia II: Rise of the Sinistrals randomizer/patching toolkit."
 
 POINTER_SIZE = 2
@@ -81,6 +81,8 @@ DEATH_LINK_CODE_REGION = range(0x341E00, 0x342000)
 DeathLinkRX sits at the region's start: rx.asm's MainLoop calls it there."""
 CAPSULE_LOCATIONS_CODE_REGION = range(0x342000, 0x342100)
 """archipelago/overworld/capsule_locations.asm: capsule finds become locations in the linear game (Iris-Dev#47)."""
+CUTSCENE_GUARD_CODE_REGION = range(0x342100, 0x342300)
+"""archipelago/overworld/cutscene_guard.asm: cutscene commands on an absent party member are skipped (Iris-Dev#47)."""
 
 # --- Reserved space: RealCritical fix_cave_chest_table --------------------------------------------
 # 71-byte hook body at headerless 0x30D820 (SNES $E1:D820); the patched code at 0x19176 jumps to $E1:D84A.
@@ -187,6 +189,7 @@ RESERVED_REGIONS = [
     LOCKED_ARROW_CODE_REGION,
     DEATH_LINK_CODE_REGION,
     CAPSULE_LOCATIONS_CODE_REGION,
+    CUTSCENE_GUARD_CODE_REGION,
 ]
 """Every fixed ROM-expansion reservation, checked for overlaps by helpers.rom_expansion.assert_no_overlaps."""
 
@@ -196,11 +199,11 @@ RESERVED_REGIONS = [
 # structures.event_script.allocator.FreeSpaceAllocator still draw from this and are corrupting
 # consumers pending migration to helpers.freespace; see docs/encounter_scaling.md).
 EMPTY_BYTES = [
-    range(0x286a10, 0x30d80e),
-    range(0x30d87b, 0x3e4038),
-    range(0x3e700d, 0x3e7ffc),
-    range(0x3ec8d6, 0x3ee0ff),
-    range(0x3eed0b, 0x3fffff),
+    range(0x286A10, 0x30D80E),
+    range(0x30D87B, 0x3E4038),
+    range(0x3E700D, 0x3E7FFC),
+    range(0x3EC8D6, 0x3EE0FF),
+    range(0x3EED0B, 0x3FFFFF),
 ]
 
 

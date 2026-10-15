@@ -1,4 +1,4 @@
-# ruff: noqa: INP001, CPY001, S603, S607, T201 - a CLI script in tools/ that runs git, cmd and the build scripts
+# ruff: noqa: INP001, S603, S607, T201 - a CLI script in tools/ that runs git, cmd and the build scripts
 """Build the named emulator check ROMs, run them headless in Mesen 2 and record the results (Iris-Dev#27).
 
 Every check is a pair in ``tests/emulator/``: ``build_<name>_rom.py`` builds a debug check ROM from the vanilla ROM,
@@ -86,6 +86,17 @@ CHECKS: tuple[Check, ...] = (
         opens no naming menu and gives no capsule, and a received $0211 makes Shaggy owned without setting flag 9;
         off, the scene gives Armor Dog and a received Shaggy sets flag 9.""",
         {"capsules_on": ("on",), "capsules_off": ("off",)},
+    ),
+    Check(
+        "cutscene_guard",
+        """Iris-Dev#47: a cutscene command on a party member who isn't in the party is skipped. Cave Bridge B4
+        (43-A-01) without Tia exits to map 44 and gives control back instead of hanging; Tanbel's inn (1D-A-01)
+        without Guy and Tia completes without moving Artea to their marks; 43-A-01 with the full cast completes.""",
+        {
+            "bridge_no_tia": ("bridge_no_tia",),
+            "tanbel_no_guy": ("tanbel_no_guy",),
+            "bridge_full": ("bridge_full",),
+        },
     ),
     Check(
         "death_link",
