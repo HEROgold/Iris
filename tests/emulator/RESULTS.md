@@ -58,3 +58,5 @@ Appended by `tools/check_roms.py` (Iris-Dev#27), one row per variant per run.
 | 2026-10-15 00:18 | c955277+dirty | death_link | death_link_off | PASS | 0 |
 | 2026-10-15 00:18 | c955277+dirty | death_link | death_link_on_dungeon | PASS | 0 |
 | 2026-10-15 00:18 | c955277+dirty | death_link | death_link_on_world | PASS | 0 |
+| 2026-10-15 02:09 | 0d0ef67+dirty | capsules | capsules_on | PASS | 0 |
+| 2026-10-15 02:09 | 0d0ef67+dirty | capsules | capsules_off | PASS | 0 |
