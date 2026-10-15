@@ -1,22 +1,25 @@
 ; Iris: receive Archipelago items in the overworld game (Iris-Dev#20). Ported from the lufia2ac base patch's RX.
-; The main loop also runs key_items.asm (progressive items, ship type), included at the end. Item ids from $0200 are
-; characters, capsules and maidens (rx_specials.asm).
+; The main loop also runs death_link.asm's DeathLinkRX (!death_link_rx, Iris-Dev#48) and key_items.asm (progressive
+; items, ship type), included at the end. Item ids from $0200 are characters, capsules and maidens (rx_specials.asm).
 ;
 ; The SNI client appends received items to a list in expanded SRAM and bumps the "received" counter; the field main
 ; loop gives one item per frame through the chest routine (the "found X" message, without the chest animation) until
 ; "processed" catches up. Both counters, and blue_chests.asm's blue-chest counter, are saved and loaded with the save
-; slot. The new-game hook clears them (new_game.asm, !clear_ap_rx). $F0:2000-$27BF is free (vanilla saves end at
-; $F0:1FFF); the per-slot areas serve up to 8 save slots.
+; slot. The new-game hook clears them and the death link bytes (new_game.asm, !clear_ap_rx). $F0:2000-$27BF is free
+; (vanilla saves end at $F0:1FFF); the per-slot areas serve up to 8 save slots.
 ;
-; Defines: !blue_chests / !blue_chests_saved (AP_SRAM_BLUE_CHESTS / _SAVED), !blue_chest_count
-; (AP_OPT_BLUE_CHEST_COUNT, u16), and locked_arrow.arrow_defines(): !locked_arrow (AP_OPT_LOCKED_ARROW),
-; !received_arrow_byte / !received_arrow_bit (flag 239), !arrow_item (425). With the locked Arrow on, a received Arrow
-; sets flag 239 instead of giving a second Arrow (Iris-Dev#70, key_items.asm's ReceiveArrow).
+; Defines: !death_link_rx (death_link.death_link_rx()), !blue_chests / !blue_chests_saved (AP_SRAM_BLUE_CHESTS /
+; _SAVED), !blue_chest_count (AP_OPT_BLUE_CHEST_COUNT, u16), and locked_arrow.arrow_defines(): !locked_arrow
+; (AP_OPT_LOCKED_ARROW), !received_arrow_byte / !received_arrow_bit (flag 239), !arrow_item (425). With the locked
+; Arrow on, a received Arrow sets flag 239 instead of giving a second Arrow (Iris-Dev#70, key_items.asm's ReceiveArrow).
 ;
 ; SRAM (bank $F0 = $70):
 ;   $F0:27C0  u16 per save slot: saved blue-chest counter (AP_SRAM_BLUE_CHESTS_SAVED)
 ;   $F0:27D0  u16 blue-chest counter: Ancient Cave blue chests opened as checks (blue_chests.asm, AP_SRAM_BLUE_CHESTS;
 ;             read by the client)
+;   $F0:27D8  death link TX: the monster id + 1 that wiped the party, 0 = none (death_link.asm writes it on a game over,
+;             the client sends the death and clears it; AP_SRAM_DEATH_TX)
+;   $F0:27D9  death link RX: the client writes 1 for a received death, DeathLinkRX clears it (AP_SRAM_DEATH_RX)
 ;   $F0:27E0  4 bytes per save slot: saved received / processed counters
 ;   $F0:2800  u16 received counter (written by the client)
 ;   $F0:2802  u16 processed counter (written by the game)
@@ -57,6 +60,7 @@ org $82EAD5
 org !code
 
 MainLoop:
+    jsl !death_link_rx      ; death_link.asm: a received death forces a lost battle (never returns then)
     jsr RX
     jsl KeyItems            ; key_items.asm
     lda $09A7               ; (overwritten instruction)

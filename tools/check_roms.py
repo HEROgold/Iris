@@ -81,6 +81,19 @@ CHECKS: tuple[Check, ...] = (
         {"blue_chests_2": ("2",), "blue_chests_0": ("0",)},
     ),
     Check(
+        "death_link",
+        """Iris-Dev#48: with death link on, a lost battle (a map monster, a boss) leaves its first monster + 1 in the
+        SRAM TX byte, and a received death (SRAM RX byte) kills the party in a Demise-only battle that ends in Game
+        Over without being sent back, in a town or a dungeon; on the world map it waits for the next town. Off, TX
+        stays 0 and RX is only cleared.""",
+        {
+            "death_link_on": ("on",),
+            "death_link_off": ("off",),
+            "death_link_on_dungeon": ("on", "dungeon"),
+            "death_link_on_world": ("on", "world"),
+        },
+    ),
+    Check(
         "encounter_scaling",
         """Iris-Dev#25: the AP base patch's encounter scaling hook keeps the vanilla formation when off and picks a
         formation in the party's average level + [LOW, HIGH] when on.""",

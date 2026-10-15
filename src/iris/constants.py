@@ -75,7 +75,10 @@ BLUE_CHESTS_CODE_REGION = range(0x341B00, 0x341C00)
 """archipelago/overworld/blue_chests.asm: Ancient Cave blue chests as count-based checks (Iris-Dev#21)."""
 LOCKED_ARROW_CODE_REGION = range(0x341D00, 0x341E00)
 """archipelago/overworld/locked_arrow.asm: the Arrow can't be fired until it is received (Iris-Dev#70). Check ROMs'
-test harnesses use 0x341C00-0x341D00 and 0x341E00 up."""
+test harnesses use 0x341C00-0x341D00."""
+DEATH_LINK_CODE_REGION = range(0x341E00, 0x342000)
+"""archipelago/overworld/death_link.asm: a party wipe sends a death, a received death forces a lost battle (Iris-Dev#48).
+DeathLinkRX sits at the region's start: rx.asm's MainLoop calls it there."""
 
 # --- Reserved space: RealCritical fix_cave_chest_table --------------------------------------------
 # 71-byte hook body at headerless 0x30D820 (SNES $E1:D820); the patched code at 0x19176 jumps to $E1:D84A.
@@ -128,7 +131,14 @@ far (blue_chests.asm). Saved with the save slot by rx.asm; the client reports lo
 AP_SRAM_BLUE_CHESTS_SAVED = 0xF027C0
 """SNES address (SRAM) of the saved blue-chest counters: a u16 per save slot (rx.asm's SaveRX/LoadRX)."""
 AP_OPT_DEATH_LINK = 0x36004B
-"""1 byte (0/1): death link."""
+"""1 byte (0/1): death link (death_link.asm, Iris-Dev#48): 1 a party wipe sends a death and a received death kills the
+party."""
+AP_SRAM_DEATH_TX = 0xF027D8
+"""SNES address (SRAM) of the death link TX byte: the monster id + 1 that wiped the party (0 = none). The game writes
+it on a game over (death_link.asm); the client sends the death and clears it."""
+AP_SRAM_DEATH_RX = 0xF027D9
+"""SNES address (SRAM) of the death link RX trigger: the client writes 1 for a received death; the field main loop
+clears it, kills the party and forces the Demise-only battle (death_link.asm)."""
 AP_OPT_BOSS_STRENGTH = 0x36004C
 """1 byte: how scripted (boss) battles scale (open world, scale_bosses.asm): 0 not, 1 to the party's average level,
 2 to AP_OPT_BOSS_LEVELS."""
@@ -169,6 +179,7 @@ RESERVED_REGIONS = [
     SCENARIO_ITEMS_CODE_REGION,
     BLUE_CHESTS_CODE_REGION,
     LOCKED_ARROW_CODE_REGION,
+    DEATH_LINK_CODE_REGION,
 ]
 """Every fixed ROM-expansion reservation, checked for overlaps by helpers.rom_expansion.assert_no_overlaps."""
 

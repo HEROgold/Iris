@@ -35,8 +35,9 @@ lorom
 !skip_intro ?= 0
 !start_item_count ?= 0      ; number of (item, quantity) pairs in !start_items
 !start_items ?= 0           ; "item,quantity,item,quantity,..." as dw values
-!clear_ap_rx ?= 0           ; zero the Archipelago RX counters and the blue-chest counter (archipelago/overworld/rx.asm)
+!clear_ap_rx ?= 0           ; zero the Archipelago RX counters, blue-chest counter and death link bytes (overworld/rx.asm)
 !ap_blue_chests ?= $F027D0  ; constants.AP_SRAM_BLUE_CHESTS
+!ap_death_link ?= $F027D8   ; constants.AP_SRAM_DEATH_TX, with AP_SRAM_DEATH_RX the byte after it
 !start_mermaid_jade ?= 0
 !start_engine ?= 0
 !ap_start_vehicles ?= 0
@@ -164,6 +165,7 @@ if !clear_ap_rx
     sta.l $F02800           ; received
     sta.l $F02802           ; processed
     sta.l !ap_blue_chests   ; Ancient Cave blue chests counted (blue_chests.asm)
+    sta.l !ap_death_link    ; death link TX and RX (death_link.asm)
     plp
 endif
 if !start_mermaid_jade || !start_engine
