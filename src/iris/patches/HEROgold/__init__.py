@@ -108,15 +108,7 @@ def randomize_all_spells() -> None:
     for spell in deepcopy(spells):
         spell.name = random.choice(spells).name
         spell.unk1
-        spell.element = int(random.choice([
-            Alignment.NEUTRAL,
-            Alignment.LIGHT,
-            Alignment.WIND,
-            Alignment.WATER,
-            Alignment.DARK,
-            Alignment.SOIL,
-            Alignment.FIRE,
-        ]))
+        spell.element = int(random.choice(list(Alignment)))
         spell.characters = CastableSpells(random.randint(0, CastableSpells.ALL))
         spell.unk4
         spell.mp_cost = random.randint(0, 0xFF)
