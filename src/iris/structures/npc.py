@@ -6,15 +6,6 @@ from iris.helpers.files import read_file, restore_pointer, write_file
 from iris.tables import RoamingNPCObject
 
 
-NPC_SIZE = sum(
-    [
-        RoamingNPCObject.map_npc_event_index,
-        RoamingNPCObject.sprite_index,
-        RoamingNPCObject.map_index,
-        RoamingNPCObject.map_npc_index,
-    ],
-)
-
 class RoamingNPC(ReferencePointer):
     def __init__(
         self,
@@ -43,7 +34,7 @@ class RoamingNPC(ReferencePointer):
 
     @classmethod
     def from_index(cls, index: int) -> Self:
-        return cls.from_reference(RoamingNPCObject.address, index, NPC_SIZE)
+        return cls.from_reference(RoamingNPCObject.address, index, RoamingNPCObject.size)
 
     def write(self) -> None:
         write_file.seek(self.pointer)

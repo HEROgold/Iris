@@ -14,7 +14,7 @@ from iris.tables import ShopObject
 
 
 if TYPE_CHECKING:
-    from iris.tables.vanilla import ShopObject  # noqa: TC004
+    from iris.tables.vanilla import ShopObject
 
 UNUSED_SHOPS = [0x1A, 0x27]
 
@@ -160,7 +160,7 @@ class Shop(TablePointer):
     @classmethod
     def from_index(cls, index: int) -> Self:
         # LSP thinks they are from kureji. So we ignore some type errors.
-        return cls.from_table(ShopObject.address, index)  # type: ignore
+        return cls.from_table(ShopObject.address, index)
 
     @classmethod
     def from_table(cls, address: int, index: int) -> Self:
@@ -312,6 +312,7 @@ def reset_shops() -> None:
 if TYPE_CHECKING:
     from iris.tables.kureji import ShopObject  # noqa: TC004
 
+# TODO: split into it's own file. (ensure correct imports)
 class ShopKureji(Pointer):
     """
     Jp and Kureji versions of the shop object.

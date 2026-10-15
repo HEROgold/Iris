@@ -20,14 +20,14 @@ the main game reads is disturbed.
 
 from iris.enums.flags import CastableSpells
 from iris.logger import iris
+from iris.lookups.players import Players
 from iris.lookups.spells import Spells
-from iris.structures.character import PlayableCharacter
 
 
 def maxim_starts_with_warp() -> None:
     """Make Maxim start every new game already knowing Warp, and able to cast it."""
     warp = Spells.WARP
-    maxim = PlayableCharacter.from_index(0)
+    maxim = Players.MAXIM
 
     if any(spell.index == warp.index for spell in maxim.starting_spells):
         iris.info("Maxim already starts with Warp; nothing to do.")
