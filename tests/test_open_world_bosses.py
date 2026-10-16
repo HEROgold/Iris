@@ -10,6 +10,7 @@ from iris.enums.flags import EventFlag
 from iris.enums.patches import Patch
 from iris.helpers import files
 from iris.helpers.files import open_rom, session, use
+from iris.patches.HEROgold.scale_battles import STAT_DERIVE_CALL
 from iris.patches.open_world import apply_open_world
 from iris.patches.open_world.bosses import (
     BOSSES,
@@ -17,7 +18,6 @@ from iris.patches.open_world.bosses import (
     SPOTS,
     BOSS_SCALING_NONE,
     BOSS_SCALING_PARTY,
-    STAT_DERIVE_CALL,
     _flags_of,
     boss_monsters,
     fixed_placement,
@@ -117,7 +117,7 @@ def test_party_scaling_hooks_the_monster_loader(source: bytes) -> None:
     finally:
         use(rom)
     address, vanilla = STAT_DERIVE_CALL
-    assert out[address] == 0x22  # still a JSL, now to scale_boss
+    assert out[address] == 0x22  # still a JSL, now to scale_battle
     assert out[address : address + 4] != vanilla
     assert out[AP_OPT_BOSS_STRENGTH] == BOSS_SCALING_PARTY
 

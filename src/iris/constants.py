@@ -26,20 +26,16 @@ EXPANDED_ROM_SIZE = 0x400000
 gains over the unexpanded 3MB cart."""
 
 # --- Reserved space: --scale-encounters (patches/HEROgold/scale_encounters) ---------------------
-# 1KB at headerless 0x310000 (SNES $E2:8000) holds the level -> formation table, the roll constants
-# and the asar hook body.
+# 1KB at headerless 0x310000 (SNES $E2:8000). Only the band's two bytes are used; the hook that reads them is
+# scale_battles.asm, in SCALE_BATTLES_CODE_REGION. (The level -> formation table that used to sit at the region's start
+# is gone: swapping formations broke the map's monsters, Iris-Dev#88.)
 SCALE_ENCOUNTERS_REGION = range(0x310000, 0x310400)
 SCALE_ENCOUNTERS_ROM_SIZE = EXPANDED_ROM_SIZE
 """Kept as its own name since scale_encounters.py already imports it; same value as EXPANDED_ROM_SIZE."""
-SCALE_ENCOUNTERS_TABLE = 0x310000
-"""99 bytes: for each party level 1..99, the formation id that best matches it."""
-SCALE_ENCOUNTERS_TABLE_SIZE = 99
 SCALE_ENCOUNTERS_LOW = 0x310063
 """1 byte, two's complement: the low end of the offset band added to the party average level."""
 SCALE_ENCOUNTERS_RANGE = 0x310064
 """1 byte: how many distinct offsets the band spans (high - low + 1)."""
-SCALE_ENCOUNTERS_CODE = 0x310065
-"""Start of the asar-assembled hook body (SNES $E2:8065)."""
 SCALE_ENCOUNTERS_MAX_OFFSET = 98
 """Widest usable end of the offset band. The resulting target level is clamped to 1..99 anyway, so
 a larger offset could never change the outcome -- rejecting it stops a typo doing nothing quietly."""
@@ -65,8 +61,8 @@ NEW_GAME_CODE_REGION = range(0x340800, 0x340C00)
 """new_game.asm, including its start-item table."""
 START_CAPSULE_CODE_REGION = range(0x340C00, 0x340E00)
 """start_capsule.asm."""
-SCALE_BOSSES_CODE_REGION = range(0x340E00, 0x341800)
-"""open_world/scale_bosses.asm (about 0.6KB)."""
+SCALE_BATTLES_CODE_REGION = range(0x340E00, 0x341800)
+"""HEROgold/scale_battles.asm: encounter and boss scaling (about 0.8KB)."""
 REMOTE_ITEMS_CODE_REGION = range(0x341800, 0x341A00)
 """archipelago/overworld/remote_items.asm: chests and grants holding the AP item (Iris-Dev#19)."""
 SCENARIO_ITEMS_CODE_REGION = range(0x341A00, 0x341B00)
@@ -144,7 +140,7 @@ AP_SRAM_DEATH_RX = 0xF027D9
 """SNES address (SRAM) of the death link RX trigger: the client writes 1 for a received death; the field main loop
 clears it, kills the party and forces the Demise-only battle (death_link.asm)."""
 AP_OPT_BOSS_STRENGTH = 0x36004C
-"""1 byte: how scripted (boss) battles scale (open world, scale_bosses.asm): 0 not, 1 to the party's average level,
+"""1 byte: how scripted (boss) battles scale (open world, scale_battles.asm): 0 not, 1 to the party's average level,
 2 to AP_OPT_BOSS_LEVELS."""
 AP_OPT_BOSS_LEVELS = 0x36004D
 """39 bytes: per boss formation, the level its monsters are scaled to in mode 2 (0 = unchanged)."""
@@ -182,7 +178,7 @@ RESERVED_REGIONS = [
     RX_CODE_REGION,
     NEW_GAME_CODE_REGION,
     START_CAPSULE_CODE_REGION,
-    SCALE_BOSSES_CODE_REGION,
+    SCALE_BATTLES_CODE_REGION,
     REMOTE_ITEMS_CODE_REGION,
     SCENARIO_ITEMS_CODE_REGION,
     BLUE_CHESTS_CODE_REGION,

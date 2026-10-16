@@ -37,17 +37,13 @@ from iris.patches.HEROgold import (
     guy_the_mage,
     max_out_party,
     party_toggle_in_elcid,
-    scale_encounters,
     set_found_flags_on_story_joins,
     set_rom_name,
     swap_pierre_danielle_sprites,
 )
 from iris.patches.HEROgold.new_game import INTRO_SPAWN_ENTRANCE
-from iris.patches.HEROgold.scale_encounters import (
-    AP_DEFAULT_BAND,
-    install_ap_encounter_scaling,
-    write_ap_scaling_defaults,
-)
+from iris.patches.HEROgold.scale_battles import EncounterBand, install_battle_scaling
+from iris.patches.HEROgold.scale_encounters import AP_DEFAULT_BAND, write_ap_scaling_defaults, write_scale_band
 from iris.patches.HEROgold.start_capsule import start_capsule
 from iris.patches.RealCritical import (
     ac_more_enemies,
@@ -71,7 +67,6 @@ from iris.patches.open_world.bosses import (
     place_bosses,
     BOSS_SCALING_NONE,
     BOSS_SCALING_PARTY,
-    install_boss_scaling,
     scale_to_depth,
     shuffled_placement,
 )
@@ -205,10 +200,6 @@ def build(source: Path | bytes, options: Options) -> bytes:
         place_bosses(placement)
         if options.boss_strength == "depth":
             scale_to_depth(placement)
-        elif options.boss_strength == "party":
-            install_boss_scaling(BOSS_SCALING_PARTY)
-        elif options.archipelago:
-            install_boss_scaling(BOSS_SCALING_NONE)  # the world's tokens set the mode and levels per seed
     if options.archipelago:
         hint_npcs = hint_npc_candidates()  # before any patch changes a script
         if not options.open_world:
@@ -327,8 +318,23 @@ def _apply_new_game(options: Options) -> None:
         max_out_party()
     if options.start_capsule is not None:
         start_capsule(options.start_capsule, options.start_capsule_name)
-    # Runs with the other asm patches so asar assembles after every structure write.
+    # Runs with the other asm patches so asar assembles after every structure write. Encounters and bosses share one
+    # hook, so it is installed once with both.
+    encounters = None
     if options.archipelago:
-        install_ap_encounter_scaling()  # the config block switches it per seed (Iris-Dev#25)
+        encounters = EncounterBand.ARCHIPELAGO  # the config block switches it per seed (Iris-Dev#25)
     elif options.scale_encounters:
-        scale_encounters(*options.scale_encounters, seed=options.seed)
+        write_scale_band(*options.scale_encounters)
+        encounters = EncounterBand.FIXED
+    install_battle_scaling(boss_mode=_boss_scaling_mode(options), encounters=encounters)
+
+
+def _boss_scaling_mode(options: Options) -> int | None:
+    """The open world's boss scaling mode, or None when scripted battles aren't scaled at run time."""
+    if not options.open_world or options.boss_strength == "depth":
+        return None
+    if options.boss_strength == "party":
+        return BOSS_SCALING_PARTY
+    if options.archipelago:
+        return BOSS_SCALING_NONE  # the world's tokens set the mode and levels per seed
+    return None

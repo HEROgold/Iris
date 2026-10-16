@@ -57,7 +57,7 @@ from .everyone_learns_reset import everyone_learns_reset  # pyright: ignore[repo
 from .found_flags import set_found_flags_on_story_joins  # pyright: ignore[reportUnusedImport] # noqa: F401
 from .new_game import apply_new_game_hook  # pyright: ignore[reportUnusedImport] # noqa: F401
 from .party_toggle import party_toggle_in_elcid  # pyright: ignore[reportUnusedImport] # noqa: F401
-from .scale_encounters import scale_encounters  # pyright: ignore[reportUnusedImport] # noqa: F401
+from .scale_encounters import write_scale_band  # pyright: ignore[reportUnusedImport] # noqa: F401
 
 
 def get_items() -> list[Item]:

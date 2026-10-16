@@ -1,101 +1,180 @@
--- Iris-Dev#25: the AP base patch's encounter scaling, switched by the config block ($EC:8044 on/off, $EC:8045 LOW,
--- $EC:8046 RANGE). Mesen 2 headless:
+-- Iris-Dev#25, #88: the AP base patch's encounter scaling, switched by the config block ($EC:8044 on/off, $EC:8045
+-- LOW, $EC:8046 RANGE). Mesen 2 headless:
 --   Mesen.exe --testRunner <rom> encounter_scaling.lua > out.txt
--- Build the ROM with build_encounter_scaling_rom.py (off, or on LOW HIGH).
--- Walking into a roaming monster is hard to script, so the test-only encounter_scaling_harness.asm calls the hook's
--- routine the way $83:B9EC does. Once the new game stands in Elcid, Lua sets the party's levels and the trigger $7F:E300
--- to 1. The harness then, from the field main loop with NMI on, RUNS times loads a fake vanilla formation id into A
--- (8-bit A, 16-bit X/Y) and does JSL $E28065 (what the JSL at $83:B9EC calls), keeping each run's A at $7F:E100+n and
--- $7F:F8A4 at $7F:E200+n, and sets the trigger to 2.
---   off: $7F:F8A4 and A stay the vanilla id every run.
---   on:  $7F:F8A4 is the table's formation ($E2:8000 + level - 1) for some level in the party's average + [LOW, HIGH],
---        clamped to 1..99; the party's levels are set to 30 first so the band doesn't clamp onto one entry.
+-- Build the ROM with build_encounter_scaling_rom.py (off, or on LOW HIGH): a debug party, a new game in the Secret
+-- Skills Cave. The test-only encounter_scaling_harness.asm starts a battle from the field main loop when Lua sets
+-- $7F:E300 to 1 (type $7F:E302, formation $7F:E303) and sets it to 3 once the field is back. Lua mashes A to win.
+-- Each monster the battle loads is read at $81:F4D5 (the stat derivation the loader calls, through the scaling hook):
+-- its max HP (+$25) and attack (+$78) against its ROM record ($96:xxxx, +$45 in the record; level byte 13, HP word 17,
+-- attack word 21). The party's levels are set to 30 first so the band doesn't clamp.
+--   1. type 0, a roaming monster's formation of the cave (its NPC type byte $05FA,x - $50, as $83:B9E3 does).
+--      on:  every monster scaled to some T in the party's average + [LOW, HIGH] (clamped 1..99); off: unchanged.
+--      Both: $7F:F8A4 still holds the map's formation index, and the battle's end emptied that entry of the map's
+--      list at $7F:F756 (all $FF), so the beaten monster leaves the map (Iris-Dev#88: the old formation swap left it).
+--   2. type $FF (scripted, boss formation 1, the Lizard Man): never scaled (the linear base patch has no boss scaling).
+--   3. type 1 (world-map/sea random encounter), global formation 0: on scaled, off unchanged. Last, because a type 1
+--      battle off the world map leaves the next scripted battle hanging.
 -- Prints PASS/FAIL per check and stops with 0 when every check passed.
 print("LOADED")
 local W, S = emu.memType.snesWorkRam, emu.memType.snesMemory
 local frame, failures = 0, 0
 local function rd(a) return emu.read(a, W) end
+local function rw(a) return emu.read(a, W) + emu.read(a + 1, W) * 256 end
+local function sw(a) return emu.read(a, S) + emu.read(a + 1, S) * 256 end
 local function check(name, ok)
   print((ok and "PASS " or "FAIL ") .. name)
   if not ok then failures = failures + 1 end
 end
 
-local HOOK_SITE, TABLE = 0x83B9EC, 0xE28000
-local RESULT_A, RESULT_F, TRIGGER = 0x1E100, 0x1E200, 0x1E300  -- $7F:E100.. in WRAM
-local VANILLA = 0xC0                 -- past the 192 formations: the table can't hold it (the harness's !vanilla)
-local RUNS, LEVEL = 64, 30           -- RUNS is the harness's !runs
-local phase, t0, allowed, enabled = "boot", 0, {}, 0
+local TRIGGER, TYPE, FORMATION = 0x1E300, 0x1E302, 0x1E303   -- $7F:E300.. in WRAM
+local MAP_LIST = 0x1F756                                       -- $7F:F756, the map's formations, 10 bytes each
+local FORMATION_STORE, DERIVE = 0x83B9EC, 0x81F4D5
+local LEVEL, SKILL_CAVE, BOSS_FORMATION = 30, 0x05, 0x01
+local enabled, low, range = 0, 0, 1
+
+local function party_average()
+  local sum, count = 0, 0
+  for slot = 0, 3 do
+    local c = rd(0x0A7B + slot)
+    if c < 7 then sum = sum + rd(0x0BBB + c * 0xBE); count = count + 1 end
+  end
+  return count > 0 and sum // count or 0
+end
+
+-- scale_battles.asm's scale_field: v / L * T + (v % L) * T / L, capped at $FFFF, at least 1, 0 stays 0.
+local function scaled(v, l, t)
+  if v == 0 then return 0 end
+  local q, r = v // l, v % l
+  if (q >> 8) * t >= 0x100 then return 0xFFFF end
+  local x = q * t
+  if x > 0xFFFF then return 0xFFFF end
+  x = x + (r * t) // l
+  if x > 0xFFFF then return 0xFFFF end
+  if x == 0 then return 1 end
+  return x
+end
+
+local records = {}
+emu.addMemoryCallback(function()
+  local ok, err = pcall(function()
+    local st = emu.getState()
+    local sp = st["cpu.sp"]
+    -- only the monster loader's call: the JSL at $81:FCDA pushed the return address $81:FCDD
+    if rd(sp + 1) ~= 0xDD or rd(sp + 2) ~= 0xFC or rd(sp + 3) ~= 0x81 then return end
+    local x = st["cpu.x"]
+    local base = 0x960000 + rw(x + 0x45)
+    records[#records + 1] = {type = emu.read(0x7FF8A3, S), level = emu.read(base + 13, S), hp_rom = sw(base + 17),
+      atk_rom = sw(base + 21), hp = rw(x + 0x25), atk = rw(x + 0x78), avg = party_average()}
+  end)
+  if not ok then print("ERR callback " .. tostring(err)) end
+end, emu.callbackType.exec, DERIVE)
+
+local function check_records(label, want_scaled)
+  if #records == 0 then check(label .. ": the battle loaded monsters", false); return end
+  local changed = 0
+  for i, r in ipairs(records) do
+    local desc = string.format("%s monster %d (type %02X, L%d, HP %d->%d, attack %d->%d, party %d)", label, i, r.type,
+      r.level, r.hp_rom, r.hp, r.atk_rom, r.atk, r.avg)
+    if want_scaled then
+      local found
+      for off = low, low + range - 1 do
+        local t = math.min(99, math.max(1, r.avg + off))
+        if r.hp == scaled(r.hp_rom, r.level, t) and r.atk == scaled(r.atk_rom, r.level, t) then found = t end
+      end
+      check(desc .. (found and (" scaled to T=" .. found) or " scaled to a T in the band"), found ~= nil)
+    else
+      check(desc .. " unchanged", r.hp == r.hp_rom and r.atk == r.atk_rom)
+    end
+    if r.hp ~= r.hp_rom then changed = changed + 1 end
+  end
+  if want_scaled then check(label .. ": the stats moved", changed > 0) end
+end
+
+local phase, t0, map_index = "boot", 0, nil
+local function mash() return phase == "boot" or phase == "battle0" or phase == "battle1" or phase == "battle255" end
 
 emu.addEventCallback(function()
-  if phase == "boot" then
+  if mash() then
     local f = frame % 40
-    if f < 3 then emu.setInput({start = true}, 0) elseif f >= 20 and f < 23 then emu.setInput({a = true}, 0) end
+    if phase == "boot" and f < 3 then emu.setInput({start = true}, 0)
+    elseif (f >= 20 and f < 23) or (phase ~= "boot" and f >= 0 and f < 3) then emu.setInput({a = true}, 0)
+    else emu.setInput({}, 0) end
   else emu.setInput({}, 0) end
 end, emu.eventType.inputPolled)
+
+local function start_battle(kind, formation)
+  records = {}
+  emu.write(TYPE, kind, W)
+  emu.write(FORMATION, formation, W)
+  emu.write(TRIGGER, 1, W)
+  phase = "battle" .. kind; t0 = frame
+end
+
+local function finish()
+  print(failures == 0 and "ALL PASS" or string.format("%d FAILED", failures))
+  emu.stop(failures == 0 and 0 or 1)
+end
 
 emu.addEventCallback(function()
   frame = frame + 1
   local ok, err = pcall(function()
     if phase == "boot" and frame > 1500 then
       local map = rd(0x05AC)
-      if map ~= 0x03 then print(string.format("FAIL not in Elcid (map %02X)", map)); emu.stop(1); return end
-      check("the roaming-monster store is hooked (JSL $E28065)",
-        emu.read(HOOK_SITE, S) == 0x22 and emu.read(HOOK_SITE + 1, S) == 0x65 and emu.read(HOOK_SITE + 2, S) == 0x80
-        and emu.read(HOOK_SITE + 3, S) == 0xE2)
-      enabled = emu.read(0xEC8044, S)
-      local low, range = emu.read(0xEC8045, S), emu.read(0xEC8046, S)
+      if map ~= SKILL_CAVE then print(string.format("FAIL not in the Secret Skills Cave (map %02X)", map)); emu.stop(1); return end
+      check("the roaming-monster formation store at $83:B9EC is vanilla (STA.l $7FF8A4)",
+        emu.read(FORMATION_STORE, S) == 0x8F and emu.read(FORMATION_STORE + 1, S) == 0xA4
+        and emu.read(FORMATION_STORE + 2, S) == 0xF8 and emu.read(FORMATION_STORE + 3, S) == 0x7F)
+      check("the monster loader's JSL at $81:FCDA is hooked", emu.read(0x81FCDA, S) == 0x22
+        and (emu.read(0x81FCDB, S) ~= 0xD5 or emu.read(0x81FCDC, S) ~= 0xF4))
+      enabled, low, range = emu.read(0xEC8044, S), emu.read(0xEC8045, S), emu.read(0xEC8046, S)
       if low >= 0x80 then low = low - 0x100 end
       print(string.format("config: enabled=%d low=%d range=%d", enabled, low, range))
-      local sum, count = 0, 0
       for slot = 0, 3 do
         local c = rd(0x0A7B + slot)
-        if c < 7 then
-          emu.write(0x0BBB + c * 0xBE, LEVEL, W)
-          sum = sum + LEVEL; count = count + 1
+        if c < 7 then emu.write(0x0BBB + c * 0xBE, LEVEL, W) end
+      end
+      print(string.format("party average %d", party_average()))
+      for npc = 0, 0x3F do
+        local id = rd(0x05FA + npc) - 0x50
+        if id >= 0 and id < 0x10 and rd(MAP_LIST + id * 10) ~= 0xFF and not map_index then
+          map_index = id
+          local m = {}
+          for i = 0, 5 do m[#m + 1] = string.format("%02X", rd(MAP_LIST + id * 10 + i)) end
+          print(string.format("roaming monster: NPC %d, map formation %d: %s", npc, id, table.concat(m, " ")))
         end
       end
-      local avg = sum // count
-      print(string.format("party: %d members, levels set to %d, average %d", count, LEVEL, avg))
-      local ids = {}
-      for off = low, low + range - 1 do
-        local lvl = math.min(99, math.max(1, avg + off))
-        local id = emu.read(TABLE + lvl - 1, S)
-        allowed[id] = true; ids[#ids + 1] = string.format("L%d:%02X", lvl, id)
-      end
-      print("band: " .. table.concat(ids, " "))
-      emu.write(TRIGGER, 1, W)
-      phase = "run"; t0 = frame
+      if not map_index then print("FAIL no roaming monster on the map"); emu.stop(1); return end
+      start_battle(0, map_index)
       return
     end
-    if phase == "run" then
-      if rd(TRIGGER) ~= 2 then
-        if frame - t0 > 900 then
+    if phase:sub(1, 6) == "battle" then
+      if rd(TRIGGER) ~= 3 then
+        if frame - t0 > 12000 then
           local st = emu.getState()
-          print(string.format("FAIL the harness never finished (pc %02X:%04X)", st["cpu.k"], st["cpu.pc"])); emu.stop(3)
+          print(string.format("FAIL %s never came back (pc %02X:%04X)", phase, st["cpu.k"], st["cpu.pc"])); emu.stop(3)
         end
         return
       end
-      local seen, list = {}, {}
-      for n = 0, RUNS - 1 do
-        local a, f = rd(RESULT_A + n), rd(RESULT_F + n)
-        if enabled == 0 then
-          if f ~= VANILLA or a ~= VANILLA then
-            check(string.format("run %d: off keeps $7FF8A4 and A vanilla (got %02X, A %02X)", n, f, a), false)
-          end
-        elseif not allowed[f] then
-          check(string.format("run %d: $7FF8A4 = %02X is from the band", n, f), false)
+      if phase == "battle0" then
+        check_records("map monster", enabled ~= 0)
+        local left = {}
+        local empty = true
+        for i = 0, 5 do
+          local id = rd(MAP_LIST + map_index * 10 + i)
+          left[#left + 1] = string.format("%02X", id)
+          if id ~= 0xFF then empty = false end
         end
-        if not seen[f] then seen[f] = true; list[#list + 1] = string.format("%02X", f) end
+        check(string.format("$7F:F8A4 still holds the map formation %d (got %d)", map_index, rd(0x1F8A4)),
+          rd(0x1F8A4) == map_index)
+        check("the beaten monster's map entry is empty (" .. table.concat(left, " ") .. ")", empty)
+        start_battle(0xFF, BOSS_FORMATION)
+      elseif phase == "battle255" then
+        check_records("scripted", false)
+        start_battle(1, 0)  -- last: a type 1 battle off the world map leaves the next scripted battle hanging
+      elseif phase == "battle1" then
+        check_records("world map", enabled ~= 0)
+        finish()
       end
-      print("formations seen: " .. table.concat(list, " "))
-      if enabled == 0 then
-        check(string.format("off: %d runs left $7FF8A4 (and A) at the vanilla %02X", RUNS, VANILLA), failures == 0)
-      else
-        check(string.format("on: %d runs each swapped in a formation from the band's table entries", RUNS), failures == 0)
-        check("on: more than one formation over the runs (the roll varies)", #list > 1)
-      end
-      print(failures == 0 and "ALL PASS" or string.format("%d FAILED", failures))
-      emu.stop(failures == 0 and 0 or 1)
       return
     end
     if frame > 60000 then print("FAIL timeout"); emu.stop(1) end

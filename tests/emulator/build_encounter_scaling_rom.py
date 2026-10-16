@@ -1,11 +1,11 @@
 # ruff: noqa: T201, INP001, E402, S101, CPY001, PLR2004 - a command-line check script: printing is its output, tests/emulator
 # isn't a package, sys.path comes before the imports, and asserts guard the build.
-"""Build a check ROM for ``encounter_scaling.lua`` (Iris-Dev#25).
+"""Build a check ROM for ``encounter_scaling.lua`` (Iris-Dev#25, #88).
 
-A debug build with the overworld Archipelago base patch, whose new game starts in Elcid past the intro. ``off`` keeps
-the base patch's config bytes (scaling off); ``on LOW HIGH`` writes them as the apworld does (on, LOW in two's
-complement, HIGH - LOW + 1). The test-only ``encounter_scaling_harness.asm`` lets Lua run the encounter hook's routine from the
-field main loop. Run from ``iris/``::
+A debug build with the overworld Archipelago base patch whose new game starts in the Secret Skills Cave (map 05, a
+dungeon with roaming monsters). ``off`` keeps the base patch's config bytes (scaling off); ``on LOW HIGH`` writes them
+as the apworld does (on, LOW in two's complement, HIGH - LOW + 1). The test-only ``encounter_scaling_harness.asm`` lets
+Lua start a battle from the field main loop. Run from ``iris/``::
 
     uv run python tests/emulator/build_encounter_scaling_rom.py <vanilla rom> <out.sfc> off|on [LOW HIGH]
     Mesen.exe --testRunner <out.sfc> tests/emulator/encounter_scaling.lua
@@ -33,9 +33,10 @@ HARNESS_REGION = range(0x341C00, 0x341D00)
 """Blank expansion space past BLUE_CHESTS_CODE_REGION; only check ROMs use it."""
 MAIN_LOOP_SITE = 0x01BC16
 """$83:BC16: rx.asm's JSL to MainLoop."""
-VANILLA, RUNS = 0xC0, 64
-"""The fake vanilla formation id (past the 192 formations: the table can't hold it) and how many times to roll; both
-must match ``encounter_scaling.lua``."""
+SPAWN_MAP, SPAWN_ENTRANCE = 0x01ADAB, 0x01ADB3
+"""``LDA #map`` and ``LDA #entrance`` of the new-game spawn (patcher.set_spawn_location; --skip-intro set Elcid 3)."""
+SKILL_CAVE = (0x05, 0x01)
+"""The Secret Skills Cave and its one entrance."""
 
 
 def _jsl_target(rom: bytes, site: int) -> str:
@@ -45,11 +46,20 @@ def _jsl_target(rom: bytes, site: int) -> str:
 
 def main() -> None:
     source, out, kind = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
+    assert kind in {"on", "off"}, kind
     parse_args(["--file", str(source), "--vanilla", "--debug", "--debug-party"])
     options = Options(1, selected_patch=Patch.VANILLA, debug=True, debug_party=True, skip_intro=True, archipelago=True)
     rom = build(source, options)
-    defines = {"main_loop": _jsl_target(rom, MAIN_LOOP_SITE), "vanilla": f"${VANILLA:02X}", "runs": str(RUNS)}
+    defines = {"main_loop": _jsl_target(rom, MAIN_LOOP_SITE)}
     apply_asm_patch(HARNESS, defines=defines, code_region=HARNESS_REGION)
+    write_file.seek(SPAWN_MAP)
+    assert write_file.read(2) == bytes([0xA9, 0x03]), "the new game doesn't spawn in Elcid"
+    write_file.seek(SPAWN_ENTRANCE)
+    assert write_file.read(2) == bytes([0xA9, 0x03]), "the new game doesn't spawn at Elcid entrance 3"
+    write_file.seek(SPAWN_MAP + 1)
+    write_file.write(bytes([SKILL_CAVE[0]]))
+    write_file.seek(SPAWN_ENTRANCE + 1)
+    write_file.write(bytes([SKILL_CAVE[1]]))
     if kind == "on":
         low, high = int(sys.argv[4]), int(sys.argv[5])
         for offset, value in (
