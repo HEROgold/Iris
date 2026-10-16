@@ -1,4 +1,4 @@
--- Iris-Dev#25, #88: the AP base patch's encounter scaling, switched by the config block ($EC:8044 on/off, $EC:8045
+-- Iris-Dev#25, #88, #95: the AP base patch's encounter scaling, switched by the config block ($EC:8044 on/off, $EC:8045
 -- LOW, $EC:8046 RANGE). Mesen 2 headless:
 --   Mesen.exe --testRunner <rom> encounter_scaling.lua > out.txt
 -- Build the ROM with build_encounter_scaling_rom.py (off, or on LOW HIGH): a debug party, a new game in the Secret
@@ -7,6 +7,10 @@
 -- Each monster the battle loads is read at $81:F4D5 (the stat derivation the loader calls, through the scaling hook):
 -- its max HP (+$25) and attack (+$78) against its ROM record ($96:xxxx, +$45 in the record; level byte 13, HP word 17,
 -- attack word 21). The party's levels are set to 30 first so the band doesn't clamp.
+-- Each monster's rewards are read where the battle adds them (Iris-Dev#95): after the JSL at $81:C6EB / $85:D6C3 (X =
+-- its record) $09FC holds its EXP and $09FE its gold; the battle's end ($81:DA06) holds their 24-bit sums at $1605 and
+-- $1608. A scaled monster's EXP and gold (ROM record words 29 and 31) must be scaled by the same T as its stats; an
+-- unscaled one's are vanilla; the sums are the monsters' sums.
 --   1. type 0, a roaming monster's formation of the cave (its NPC type byte $05FA,x - $50, as $83:B9E3 does).
 --      on:  every monster scaled to some T in the party's average + [LOW, HIGH] (clamped 1..99); off: unchanged.
 --      Both: $7F:F8A4 still holds the map's formation index, and the battle's end emptied that entry of the map's
@@ -14,6 +18,7 @@
 --   2. type $FF (scripted, boss formation 1, the Lizard Man): never scaled (the linear base patch has no boss scaling).
 --   3. type 1 (world-map/sea random encounter), global formation 0: on scaled, off unchanged. Last, because a type 1
 --      battle off the world map leaves the next scripted battle hanging.
+-- Every check of a battle covers its monsters' stats and rewards.
 -- Prints PASS/FAIL per check and stops with 0 when every check passed.
 print("LOADED")
 local W, S = emu.memType.snesWorkRam, emu.memType.snesMemory
@@ -29,6 +34,7 @@ end
 local TRIGGER, TYPE, FORMATION = 0x1E300, 0x1E302, 0x1E303   -- $7F:E300.. in WRAM
 local MAP_LIST = 0x1F756                                       -- $7F:F756, the map's formations, 10 bytes each
 local FORMATION_STORE, DERIVE = 0x83B9EC, 0x81F4D5
+local REWARD_READS, BATTLE_END = {0x81C6EF, 0x85D6C7}, 0x81DA06   -- right after each JSL $81FBDB; the totals
 local LEVEL, SKILL_CAVE, BOSS_FORMATION = 30, 0x05, 0x01
 local enabled, low, range = 0, 0, 1
 
@@ -54,7 +60,7 @@ local function scaled(v, l, t)
   return x
 end
 
-local records = {}
+local records, current, kills, totals = {}, {}, {}, nil
 emu.addMemoryCallback(function()
   local ok, err = pcall(function()
     local st = emu.getState()
@@ -63,11 +69,25 @@ emu.addMemoryCallback(function()
     if rd(sp + 1) ~= 0xDD or rd(sp + 2) ~= 0xFC or rd(sp + 3) ~= 0x81 then return end
     local x = st["cpu.x"]
     local base = 0x960000 + rw(x + 0x45)
-    records[#records + 1] = {type = emu.read(0x7FF8A3, S), level = emu.read(base + 13, S), hp_rom = sw(base + 17),
-      atk_rom = sw(base + 21), hp = rw(x + 0x25), atk = rw(x + 0x78), avg = party_average()}
+    local r = {type = emu.read(0x7FF8A3, S), level = emu.read(base + 13, S), hp_rom = sw(base + 17),
+      atk_rom = sw(base + 21), hp = rw(x + 0x25), atk = rw(x + 0x78), avg = party_average(), xp_rom = sw(base + 29),
+      gold_rom = sw(base + 31)}
+    records[#records + 1] = r
+    current[x] = r
   end)
   if not ok then print("ERR callback " .. tostring(err)) end
 end, emu.callbackType.exec, DERIVE)
+
+for _, at in ipairs(REWARD_READS) do
+  emu.addMemoryCallback(function()
+    local x = emu.getState()["cpu.x"]
+    kills[#kills + 1] = {record = current[x], xp = rw(0x09FC), gold = rw(0x09FE)}
+  end, emu.callbackType.exec, at)
+end
+
+emu.addMemoryCallback(function()
+  totals = {xp = rw(0x1605) + rd(0x1607) * 0x10000, gold = rw(0x1608) + rd(0x160A) * 0x10000}
+end, emu.callbackType.exec, BATTLE_END)
 
 local function check_records(label, want_scaled)
   if #records == 0 then check(label .. ": the battle loaded monsters", false); return end
@@ -82,12 +102,35 @@ local function check_records(label, want_scaled)
         if r.hp == scaled(r.hp_rom, r.level, t) and r.atk == scaled(r.atk_rom, r.level, t) then found = t end
       end
       check(desc .. (found and (" scaled to T=" .. found) or " scaled to a T in the band"), found ~= nil)
+      r.t = found
     else
       check(desc .. " unchanged", r.hp == r.hp_rom and r.atk == r.atk_rom)
     end
     if r.hp ~= r.hp_rom then changed = changed + 1 end
   end
   if want_scaled then check(label .. ": the stats moved", changed > 0) end
+  -- the rewards: each beaten monster's EXP and gold, then the battle's sums
+  check(label .. ": monsters were beaten", #kills > 0)
+  local xp_sum, gold_sum, moved = 0, 0, 0
+  for i, k in ipairs(kills) do
+    local r = k.record
+    if not r then
+      check(string.format("%s kill %d: its record was loaded", label, i), false)
+    else
+      local want_xp, want_gold = r.xp_rom, r.gold_rom
+      if want_scaled and r.t then want_xp, want_gold = scaled(r.xp_rom, r.level, r.t), scaled(r.gold_rom, r.level, r.t) end
+      check(string.format("%s kill %d (L%d, T %s): EXP %d->%d (want %d), gold %d->%d (want %d)", label, i, r.level,
+        tostring(want_scaled and r.t or "-"), r.xp_rom, k.xp, want_xp, r.gold_rom, k.gold, want_gold),
+        k.xp == want_xp and k.gold == want_gold)
+      if k.xp ~= r.xp_rom or k.gold ~= r.gold_rom then moved = moved + 1 end
+    end
+    xp_sum, gold_sum = xp_sum + k.xp, gold_sum + k.gold
+  end
+  if want_scaled then check(label .. ": the rewards moved", moved > 0)
+  else check(label .. ": the rewards are vanilla", moved == 0) end
+  check(string.format("%s: the battle's totals (EXP %s, gold %s) are the monsters' sums (%d, %d)", label,
+    totals and tostring(totals.xp) or "?", totals and tostring(totals.gold) or "?", xp_sum, gold_sum),
+    totals ~= nil and totals.xp == xp_sum and totals.gold == gold_sum)
 end
 
 local phase, t0, map_index = "boot", 0, nil
@@ -103,7 +146,7 @@ emu.addEventCallback(function()
 end, emu.eventType.inputPolled)
 
 local function start_battle(kind, formation)
-  records = {}
+  records, current, kills, totals = {}, {}, {}, nil
   emu.write(TYPE, kind, W)
   emu.write(FORMATION, formation, W)
   emu.write(TRIGGER, 1, W)

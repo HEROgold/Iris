@@ -5,7 +5,8 @@ a build installs it once with every feature it wants:
 
 - encounters (``--scale-encounters``, the Archipelago base patch): roaming map monsters and world-map/sea random
   encounters scale to the party's average level plus a roll in a band. The formation stays the map's own: swapping it
-  broke the map's monster bookkeeping (Iris-Dev#88).
+  broke the map's monster bookkeeping (Iris-Dev#88). Their EXP and gold follow the stats with the same factor
+  (Iris-Dev#95).
 - bosses (open world): scripted battles scale by the mode in ``constants.AP_OPT_BOSS_STRENGTH``.
 """
 
@@ -34,6 +35,9 @@ from iris.patcher import apply_asm_patch
 SCALE_BATTLES_ASM = Path(__file__).parent / "scale_battles.asm"
 STAT_DERIVE_CALL = (0x00FCDA, bytes.fromhex("22D5F481"))
 """$81:FCDA, ``JSL $81F4D5`` at the end of the battle's monster loader: the hook scale_battles.asm replaces."""
+REWARD_CALLS = (0x00C6EB, 0x02D6C3)
+"""$81:C6EB and $85:D6C3, the ``JSL $81FBDB`` that reads a dying monster's EXP and gold: scaled encounters hook both."""
+REWARD_CALL = bytes.fromhex("22DBFB81")
 MONSTER_BANK_OPERAND = 0x00FC1A
 """$81:FC1A, the operand of the loader's ``LDA #$96`` (then PHA : PLB): the bank of the monster records."""
 
@@ -61,10 +65,12 @@ def install_battle_scaling(*, boss_mode: int | None = None, encounters: Encounte
     if boss_mode is None and encounters is None:
         return
     address, vanilla = STAT_DERIVE_CALL
-    read_file.seek(address)
-    if read_file.read(len(vanilla)) != vanilla:
-        msg = f"The battle monster loader at {address:#x} isn't vanilla; scale_battles.asm can't hook it."
-        raise ValueError(msg)
+    hooks = [(address, vanilla), *((call, REWARD_CALL) for call in REWARD_CALLS if encounters is not None)]
+    for address, vanilla in hooks:
+        read_file.seek(address)
+        if read_file.read(len(vanilla)) != vanilla:
+            msg = f"The battle code at {address:#x} isn't vanilla; scale_battles.asm can't hook it."
+            raise ValueError(msg)
     read_file.seek(MONSTER_BANK_OPERAND)
     defines = {"monster_bank": f"${read_file.read(1)[0]:02X}"}
     if boss_mode is not None:

@@ -24,7 +24,7 @@ from iris.constants import (
 from iris.enums.patches import Patch
 from iris.helpers.addresses import address_to_lorom
 from iris.helpers.files import original_file, read_file, session, use
-from iris.patches.HEROgold.scale_battles import STAT_DERIVE_CALL
+from iris.patches.HEROgold.scale_battles import REWARD_CALL, REWARD_CALLS, STAT_DERIVE_CALL
 from iris.patches.HEROgold.scale_encounters import AP_DEFAULT_BAND, write_scale_band
 from iris.structures.monster import Monster
 from iris.structures.shop import Shop
@@ -53,11 +53,23 @@ def _hook(rom: bytes) -> bytes:
     return rom[address : address + len(vanilla)]
 
 
+def _reward_calls(rom: bytes) -> list[bytes]:
+    return [rom[call : call + len(REWARD_CALL)] for call in REWARD_CALLS]
+
+
+def _rewards_hooked(rom: bytes) -> bool:
+    """Both reward reads are JSLs into the scaling code (Iris-Dev#95)."""
+    return all(call[0] == _HOOK_JSL[0] and call[3] == _HOOK_JSL[3] and call != REWARD_CALL for call in _reward_calls(rom))
+
+
 def test_hook_site_holds_the_expected_vanilla_instruction() -> None:
     """The patch replaces the loader's 4-byte JSL $81F4D5 with a JSL to scale_battle, so the site must be what we think."""
     address, vanilla = STAT_DERIVE_CALL
     read_file.seek(address)
     assert read_file.read(len(vanilla)) == vanilla
+    for call in REWARD_CALLS:
+        read_file.seek(call)
+        assert read_file.read(len(REWARD_CALL)) == REWARD_CALL
     address, vanilla = _FORMATION_STORE
     read_file.seek(address)
     assert read_file.read(len(vanilla)) == vanilla
@@ -107,6 +119,7 @@ def ap_rom(source: bytes) -> Iterator[bytes]:
 
 def test_archipelago_hooks_the_loader_and_reads_the_config_block(ap_rom: bytes) -> None:
     assert _hook(ap_rom) == _HOOK_JSL
+    assert _rewards_hooked(ap_rom)
     assert ap_rom[_FORMATION_STORE[0] : _FORMATION_STORE[0] + 4] == _FORMATION_STORE[1]
     code = _code(ap_rom)
     for offset in (AP_OPT_SCALING_ENABLED, AP_OPT_SCALING_LOW, AP_OPT_SCALING_RANGE):
@@ -123,12 +136,14 @@ def test_archipelago_hooks_the_loader_and_reads_the_config_block(ap_rom: bytes) 
 def test_plain_builds_keep_the_vanilla_loader(source: bytes) -> None:
     rom = build(source, Options(1, selected_patch=Patch.VANILLA))
     assert _hook(rom) == STAT_DERIVE_CALL[1]
+    assert _reward_calls(rom) == [REWARD_CALL] * len(REWARD_CALLS)
     assert rom[_FORMATION_STORE[0] : _FORMATION_STORE[0] + 4] == _FORMATION_STORE[1]
 
 
 def test_cli_scaling_keeps_its_own_bytes_and_no_switch(source: bytes) -> None:
     rom = build(source, Options(1, selected_patch=Patch.VANILLA, scale_encounters=(_LOW, _HIGH)))
     assert _hook(rom) == _HOOK_JSL
+    assert _rewards_hooked(rom)
     assert rom[_FORMATION_STORE[0] : _FORMATION_STORE[0] + 4] == _FORMATION_STORE[1]
     assert rom[SCALE_ENCOUNTERS_LOW] == _LOW_BYTE
     assert rom[SCALE_ENCOUNTERS_RANGE] == _RANGE_BYTE

@@ -10,7 +10,7 @@ from iris.enums.flags import EventFlag
 from iris.enums.patches import Patch
 from iris.helpers import files
 from iris.helpers.files import open_rom, session, use
-from iris.patches.HEROgold.scale_battles import STAT_DERIVE_CALL
+from iris.patches.HEROgold.scale_battles import REWARD_CALL, REWARD_CALLS, STAT_DERIVE_CALL
 from iris.patches.open_world import apply_open_world
 from iris.patches.open_world.bosses import (
     BOSSES,
@@ -120,6 +120,8 @@ def test_party_scaling_hooks_the_monster_loader(source: bytes) -> None:
     assert out[address] == 0x22  # still a JSL, now to scale_battle
     assert out[address : address + 4] != vanilla
     assert out[AP_OPT_BOSS_STRENGTH] == BOSS_SCALING_PARTY
+    # Boss rewards stay vanilla (Iris-Dev#95): only encounter scaling hooks the reward reads.
+    assert all(out[call : call + len(REWARD_CALL)] == REWARD_CALL for call in REWARD_CALLS)
 
 
 def test_archipelago_installs_boss_scaling_switched_off(source: bytes) -> None:

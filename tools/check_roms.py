@@ -113,9 +113,10 @@ CHECKS: tuple[Check, ...] = (
     ),
     Check(
         "encounter_scaling",
-        """Iris-Dev#25, #88: with the AP base patch's encounter scaling on, a roaming monster's and a world-map
-        battle's monsters are scaled to the party's average level + [LOW, HIGH] (unchanged when off, and a scripted
-        battle never); the map's formation is kept, and a beaten map monster's entry is emptied so it leaves.""",
+        """Iris-Dev#25, #88, #95: with the AP base patch's encounter scaling on, a roaming monster's and a world-map
+        battle's monsters are scaled to the party's average level + [LOW, HIGH], their EXP and gold by the same
+        factor (unchanged when off, and a scripted battle never); the map's formation is kept, and a beaten map
+        monster's entry is emptied so it leaves.""",
         {"encounter_scaling_off": ("off",), "encounter_scaling_on": ("on", "-3", "3")},
     ),
     Check(

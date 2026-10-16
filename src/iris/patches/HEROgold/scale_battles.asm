@@ -41,7 +41,17 @@
 ;
 ; L = the monster's level. Each field v becomes
 ;   v / L * T + (v % L) * T / L      (hardware 16/8 divide and 8x8 multiply only), capped at $FFFF, at least 1.
-; The level itself, which the battle reads from the ROM record, stays (and so do experience and gold).
+; The level itself, which the battle reads from the ROM record, stays.
+;
+; EXPERIENCE AND GOLD (Iris-Dev#95): an encounter-scaled monster's rewards follow its stats with the same T / L, up and
+; down; a boss's stay vanilla. The loader doesn't copy them: when a monster dies, $81:C6EB (or $85:D6C3) calls
+; $81:FBDB, which reads them from the ROM record by monster id ($09FA, = record +$50) into $09FC (EXP word, ROM record
+; byte 29) and $09FE (gold word, byte 31); the caller adds them to the battle's 24-bit totals $7E:1605 (EXP) and
+; $7E:1608 (gold). Both JSLs go through scale_rewards, which scales $09FC/$09FE by the T the stats used. scale_battle
+; keeps that T in the record's byte +$5F (!reward_target): the low byte of the statblock's EXP field, which only a
+; character uses (a monster's stays the loader's 0, so 0 = vanilla rewards). Each reward is capped at $FFFF, the
+; field's size; the totals can't overflow: they're 24-bit, at most six monsters are up at once, and the battle's end
+; ($81:DA11) and the character/party adds ($81:DAF0, $81:DD15) cap at 9,999,999.
 ;
 ; PARTY LEVELS: $7E:0A7B..0A7E are the four party slots, each a character index; a slot counts when it holds 0..6.
 ; A character's level is at $0BBB + index * $BE.
@@ -61,6 +71,10 @@ lorom
 !max_level      = 99
 !monster_bank   ?= $96
 !level_in_record = 13
+!reward_target  = $005F         ; record byte: the encounter T the stats used, for the rewards (0: vanilla rewards)
+!exp            = $7E09FC       ; $81:FBDB's EXP word
+!gold           = $7E09FE       ; $81:FBDB's gold word
+!reward_reader  = $81FBDB
 
 ; Add one party slot's level to the word at $01,s and count it in Y (16-bit A and X/Y in and out).
 macro add_slot(slot)
@@ -92,14 +106,23 @@ macro add_slot(slot)
     rep #$30
 endmacro
 
-; Scale the word at record offset <offset> (L and T are on the stack: see scale_field).
+; Scale the word at record offset <offset> (L and T are on the stack: see scale_value).
 macro scale(offset)
     ldy.w #<offset>
-    jsr scale_field
+    lda [$B2],y
+    jsr scale_value
+    sta [$B2],y
 endmacro
 
 org $81FCDA
     jsl scale_battle            ; was JSL $81F4D5
+
+if defined("encounter_low")
+org $81C6EB
+    jsl scale_rewards           ; was JSL $81FBDB (a monster dies)
+org $85D6C3
+    jsl scale_rewards           ; was JSL $81FBDB
+endif
 
 ; SCALE_BATTLES_CODE_REGION (apply_asm_patch's code_region), not freecode: asar's freespace finder lands in vanilla
 ; tile data.
@@ -113,7 +136,9 @@ scale_battle:
     sep #$20
     lda.l $7FF8A3
     jsr battle_target           ; A = T (16-bit), carry clear; carry set: leave the monster alone
-    bcs .done
+    bcc .scaled
+    brl .done
+.scaled:
     pha                         ; $01,s = T (word)
     ldy.w #$0045
     lda [$B2],y                 ; the monster's ROM record
@@ -124,9 +149,20 @@ scale_battle:
     and.w #$00FF
     bne .have_level
     pla
-    bra .done
+    brl .done
 .have_level:
     pha                         ; $01,s = L, $03,s = T
+if defined("encounter_low")
+    sep #$20
+    lda.l $7FF8A3
+    cmp.b #!random_types
+    bcs .no_reward_target       ; only encounters scale their rewards
+    lda $03,s
+    ldy.w #!reward_target
+    sta [$B2],y                 ; T (1..99)
+.no_reward_target:
+    rep #$30
+endif
     %scale($0011)
     %scale($0025)
     %scale($0051)
@@ -293,12 +329,52 @@ party_average:
     clc
     rts
 
-; v at record offset Y -> v / L * T + (v % L) * T / L, capped at $FFFF, at least 1 (0 stays 0). 16-bit A, X/Y.
+if defined("encounter_low")
+; Replaces the JSL $81FBDB of a dying monster (X = its record, 16-bit): read its EXP and gold, then scale them by the
+; record's !reward_target T and the ROM record's level L. Returns like $81FBDB (X kept, 8-bit A).
+scale_rewards:
+    jsl !reward_reader          ; $09FC = EXP, $09FE = gold
+    php
+    rep #$30
+    pha
+    phx
+    phy
+    lda.l $7E0000+!reward_target,x
+    and.w #$00FF
+    beq .done                   ; not encounter-scaled
+    pha                         ; $01,s = T (word)
+    lda.l $7E0045,x             ; the monster's ROM record
+    tax
+    sep #$20
+    lda.l (!monster_bank<<16)+!level_in_record,x   ; L
+    rep #$30
+    and.w #$00FF
+    beq .no_level
+    pha                         ; $01,s = L, $03,s = T
+    lda.l !exp
+    jsr scale_value
+    sta.l !exp
+    lda.l !gold
+    jsr scale_value
+    sta.l !gold
+    pla                         ; L
+.no_level:
+    pla                         ; T
+.done:
+    rep #$30
+    ply
+    plx
+    pla
+    plp
+    rtl
+endif
+
+; A = v -> A = v / L * T + (v % L) * T / L, capped at $FFFF, at least 1 (0 stays 0). 16-bit A, X/Y; Y kept.
 ; Stack on entry: $01,s return, $03,s L, $05,s T. Three scratch words below them: $01 q, $03 r, $05 v.
-scale_field:
-    lda [$B2],y
+scale_value:
+    cmp.w #$0000
     bne .nonzero
-    rts                         ; 0 stays 0 (no MP pool)
+    rts                         ; 0 stays 0 (no MP pool, no reward)
 .nonzero:
     pha                         ; v
     pha                         ; r
@@ -385,10 +461,10 @@ scale_field:
     rep #$20
     lda.w #$FFFF
 .store:
-    sta [$B2],y
+    sta $05,s                   ; the result, into v's slot
     pla
     pla
-    pla
+    pla                         ; A = the result
     rts
 
 warnpc !code_end
