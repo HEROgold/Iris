@@ -14,7 +14,8 @@ from pathlib import Path
 
 
 WORLD = Path(__file__).resolve().parents[2] / "lufia2ow"
-SKIP = {"__pycache__"}
+SKIP = {"__pycache__", ".git", "test", ".github", ".claude"}
+"""Left out, like lufia2ow's .apignore does for Archipelago's own "Build APWorlds" (and its git directory)."""
 MANIFEST = "archipelago.json"
 CONTAINER_VERSION = 7
 """The apworld container format (Archipelago's ``worlds.Files.container_version``); 0.6.x warns without it."""
@@ -28,7 +29,7 @@ def build(out_dir: Path) -> Path:
     manifest |= {"version": CONTAINER_VERSION, "compatible_version": CONTAINER_VERSION}
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
         for path in sorted(WORLD.rglob("*")):
-            if path.is_file() and not SKIP & set(path.parts) and path.name != MANIFEST:
+            if path.is_file() and not SKIP & set(path.relative_to(WORLD).parts) and path.name != MANIFEST:
                 archive.write(path, Path(WORLD.name) / path.relative_to(WORLD))
         archive.writestr(f"{WORLD.name}/{MANIFEST}", json.dumps(manifest, indent=4))
     return target
