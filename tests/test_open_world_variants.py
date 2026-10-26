@@ -91,3 +91,31 @@ def test_orb_check_grant(base: bytes) -> None:
     assert (map_index, flag) == (0x44, 0x30)
     assert rom[offset - 1 : offset + 1] == bytes([0x20, item])
     assert base[offset - 1 : offset + 1] != rom[offset - 1 : offset + 1]
+
+
+def _slot(rom: bytes, offset: int) -> bytes:
+    text, size = DATA.GRANT_TEXTS[offset]
+    return rom[text : text + size + 1]
+
+
+def test_boss_reward_text_slots(base: bytes) -> None:
+    """Every boss reward has a "Gets ..." slot in GRANT_TEXTS (Iris-Dev#96), ending in END MESSAGE, that no extra or
+    leader moves or changes."""
+    rewards = [offset for row in DATA.BOSS_NPCS for offset in row[7]]
+    assert rewards
+    assert set(rewards) <= set(DATA.GRANT_TEXTS)
+    slots = {_slot(base, offset) for offset in rewards}
+    assert len(slots) == 1
+    [slot] = slots
+    assert slot.endswith(b"")
+    for leader in (None, *DATA.LEADERS):
+        rom = _composed(base, ALL_EXTRAS, leader)
+        assert {_slot(rom, offset) for offset in rewards} == {slot}, leader
+
+
+def test_orb_check_text_slot(base: bytes) -> None:
+    """The orb check's slot is the boss rewards' text, once orb_check's runs are written."""
+    _, offset, _, _ = DATA.ORB_CHECK
+    boss = DATA.BOSS_NPCS[0][7][0]
+    assert _slot(_composed(base, ("orb_check",), None), offset) == _slot(base, boss)
+    assert _slot(base, offset) != _slot(base, boss)

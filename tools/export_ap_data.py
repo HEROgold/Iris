@@ -52,6 +52,8 @@ from iris.patches.open_world.bosses import (
     Boss,
     _power,
     placed_bosses,
+    reward_text_slots,
+    talk_script,
 )
 from iris.patches.open_world.leader import LEADERS, MAXIM
 from iris.structures.chest import PointerChest
@@ -171,10 +173,11 @@ def _map_names() -> dict[int, str]:
 def _grant_texts(grants: list["Grant"], *, open_world: bool) -> dict[int, tuple[int, int]]:
     """Offset of a grant's item byte -> (offset, size) of its "Gets ..." message slot, as the build made them.
 
-    Open world keeps none of the grants with a message (``patches.archipelago.overworld.grant_text``).
+    Open world keeps none of the story grants with a message (``patches.archipelago.overworld.grant_text``); its slots
+    are the boss NPCs' rewards (:func:`_boss_texts`) and the orb check's (``_variants``).
     """
     if open_world:
-        return {}
+        return _boss_texts()
     offsets = {(signature, item): offset for _, signature, offset, item, _, _ in grants}
     return {offsets[slot.signature, slot.item]: (slot.offset, slot.size) for slot in text_slots()}
 
@@ -261,6 +264,15 @@ def _boss_npcs(rom: bytes) -> list[BossRow]:
             raise ValueError(msg)
         rows.append(row)
     return rows
+
+
+def _boss_texts() -> dict[int, tuple[int, int]]:
+    """Offset of a boss reward's item byte -> (offset, size) of its "Gets ..." slot, in the active session (Iris-Dev#96)."""
+    return {
+        grant: (slot, size)
+        for npc in placed_bosses()
+        for grant, slot, size in reward_text_slots(talk_script(npc))
+    }
 
 
 def _boss(boss: Boss) -> tuple[str, int, int, int, int]:
@@ -357,25 +369,30 @@ def _moves_maxim(extra: str) -> bool:
     return False
 
 
-def _orb_check() -> tuple[int, int, int, int]:
-    """(map, offset of the item byte, item, flag) of the orb check's grant, in the active (orb_check) session."""
+def _orb_check() -> tuple[tuple[int, int, int, int], dict[int, tuple[int, int]]]:
+    """(map, offset of the item byte, item, flag) of the orb check's grant, and its "Gets ..." slot as
+    :func:`_grant_texts` has them, in the active (orb_check) session."""
     script = resolve_or_create(ORB_SCRIPT)
     grant = next(ins for ins in script.instructions if ins.opcode in GRANT_OPS)
     flag = next(int(ins.operands[0]) for ins in script.instructions if ins.opcode == SET_FLAG)
     item = GRANT_OPS[grant.opcode] + int(grant.operands[0])
-    return int(ORB_SCRIPT[:2], 16), script.pointer + grant.line + 1, item, flag
+    texts = {offset: (slot, size) for offset, slot, size in reward_text_slots(script)}
+    return (int(ORB_SCRIPT[:2], 16), script.pointer + grant.line + 1, item, flag), texts
 
 
 def _variants(vanilla: bytes, grants: list[Grant], options: Options, base: tuple) -> dict[str, object]:
     """Every open-world extra and leader as runs over the base ROM, and what they move (Iris-Dev#43).
 
     The base keeps room for each (``apply_open_world(reserve=True)``), so each is a small diff in place. Grants and
-    hint slots must stay where they are; a boss NPC whose sprite moves gets its row for that extra.
+    hint slots must stay where they are, and so must the boss rewards' text slots; a boss NPC whose sprite moves gets its
+    row for that extra.
     """
     base_grants, base_hints, base_bosses, base_rom = base
+    base_texts = _boss_texts()
     extra_runs: dict[str, Runs] = {}
     boss_rows: dict[str, dict[int, BossRow]] = {}
     orb = None
+    orb_texts: dict[int, tuple[int, int]] = {}
     replaced: dict[str, tuple[str, ...]] = {}
     for extra in open_world.EXTRAS:
         rom = build(vanilla, replace(options, open_world_extras=(extra,)))
@@ -384,19 +401,24 @@ def _variants(vanilla: bytes, grants: list[Grant], options: Options, base: tuple
         if scripts:
             replaced[extra] = scripts
         kept = [grant for grant in grants if grant[1] not in scripts]
-        if _moved(kept, open_world=True) != [g for g in base_grants if g[1] not in scripts] or _hint_npcs() != base_hints:
-            msg = f"Open-world extra {extra} moves a grant or a hint slot; the base needs room for it."
+        if (
+            _moved(kept, open_world=True) != [g for g in base_grants if g[1] not in scripts]
+            or _hint_npcs() != base_hints
+            or _boss_texts() != base_texts
+        ):
+            msg = f"Open-world extra {extra} moves a grant, a hint slot or a boss reward's text; the base needs room for it."
             raise ValueError(msg)
         rows = {n: row for n, (row, old) in enumerate(zip(_boss_npcs(rom), base_bosses, strict=True)) if row != old}
         if rows:
             boss_rows[extra] = rows
         if extra == ORB_CHECK:
-            orb = _orb_check()
+            orb, orb_texts = _orb_check()
     leader_runs: dict[str, Runs] = {}
     for name, leader in LEADERS.items():
         rom = build(vanilla, replace(options, leader=leader))
         leader_runs[name] = _runs(base_rom, rom)
-        if (_moved(grants, open_world=True), _hint_npcs(), _boss_npcs(rom)) != (base_grants, base_hints, base_bosses):
+        moved = (_moved(grants, open_world=True), _hint_npcs(), _boss_npcs(rom), _boss_texts())
+        if moved != (base_grants, base_hints, base_bosses, base_texts):
             msg = f"Leader {name} moves a grant, a hint slot or a boss NPC; the base needs room for it."
             raise ValueError(msg)
     pairs: dict[tuple[str, str], Runs] = {}
@@ -408,7 +430,7 @@ def _variants(vanilla: bytes, grants: list[Grant], options: Options, base: tuple
                 pairs[name, extra] = runs
     return {
         "extras": extra_runs, "leaders": leader_runs, "pairs": pairs, "boss_rows": boss_rows, "orb": orb,
-        "replaced": replaced,
+        "orb_texts": orb_texts, "replaced": replaced,
     }
 
 
@@ -445,6 +467,8 @@ def render(vanilla: bytes, options: Options = OPTIONS) -> str:
         _variants(vanilla, vanilla_grants, options, (grants, hint_npcs, boss_npcs, output_bytes()))
         if options.open_world else None
     )
+    if variants is not None:
+        grant_texts |= variants["orb_texts"]
     select(Patch.VANILLA)
     open_rom(vanilla)
     ap_constants = {name: getattr(constants, name) for name in dir(constants) if name.startswith("AP_")}
@@ -472,8 +496,9 @@ def render(vanilla: bytes, options: Options = OPTIONS) -> str:
         f"GRANTS = {pformat(grants, width=120)}\n",
         "# Grant messages (Iris-Dev#52): offset of a grant's item byte -> (offset, size) of its message text. The base",
         "# patch's slot holds the vanilla message; another item's is written over it (grant_text.message), and the AP",
-        "# item's says who it is for (grant_text.remote_message, Iris-Dev#19). Items whose in-game name in the base patch",
-        "# differs from ITEMS: index -> name.",
+        "# item's says who it is for (grant_text.remote_message, Iris-Dev#19). Open world's are the boss rewards' and",
+        "# the orb check's (Iris-Dev#96), whose base slot names PLACEHOLDER_ITEM. Items whose in-game name in the base",
+        "# patch differs from ITEMS: index -> name.",
         f"GRANT_TEXTS = {pformat(grant_texts, width=120)}",
         f"SHOWN_NAMES = {pformat(dict(_renamed(shown_names)), width=120)}\n",
         "# Grant sprites (Iris-Dev#50): offset of a grant's item byte -> offset of the YY byte of the 8C(XX-YY-ZZ) that",
