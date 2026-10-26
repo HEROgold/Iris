@@ -8,8 +8,11 @@ Each other boss NPC is a new NPC on the spot's map:
 
 - its position record (1x1, misc 05);
 - in the map's NPC-load script: the boss's sprite until its flag is set, then the "beaten" sprite;
-- a talk script: the boss battle (``53``), then on a win its flag, the boss vanishing and the items, each a ``9E``
-  text box plus a ``20`` grant. The Archipelago world writes its own items into the grants, so the text names none.
+- a talk script: the boss battle (``53``), then on a win its flag, the boss vanishing and the items, each handed over
+  as a vanilla scene hands over a story item (:func:`_get_item`: the jingle, the leader holding it up, a ``9E``
+  "Gets ..." text box), then a ``20`` grant, and at the end the map's music again. The text box is a fixed-size slot
+  like a linear grant's (``archipelago.overworld.grant_text``, Iris-Dev#96): the base patch's says "Gets Miracle.",
+  :data:`PLACEHOLDER_ITEM`, and the Archipelago world writes its own item into the grant and its name into the slot.
 
 Each boss gets a flag no script reads or writes after open world (terrorwave takes them from the story flags
 0x20-0x6F, which the end-of-story world no longer uses).
@@ -22,15 +25,19 @@ from dataclasses import dataclass
 from iris.enums.flags import EventFlag
 from iris.helpers.files import on_new_session, read_file
 from iris.logger import iris
+from iris.patches.archipelago.overworld.grant_sprites import AP_HELD_ICON, held_icon
+from iris.patches.archipelago.overworld.grant_text import base_text
 from iris.structures.event_script.codec import decode_text, encode_text
 from iris.structures.event_script.containers import MapEvent
+from iris.structures.event_script.dump import _signature
 from iris.structures.event_script.event_patch import resolve_or_create
 from iris.structures.event_script.instructions import Address, Instruction
 from iris.structures.event_script.script import EventScript
+from iris.structures.item import Item
 from iris.structures.map_meta import MapMeta
 from iris.structures.monster import Monster
 from iris.structures.zone import NPC, Boundary, Zone
-from iris.tables import BossFormationObject, MapEventObject
+from iris.tables import BossFormationObject, ItemNameObject, MapEventObject
 
 
 @dataclass(frozen=True)
@@ -158,9 +165,14 @@ END, SET_FLAG, CLEAR_FLAG, JUMP, BRANCH_ON_FLAG, BRANCH_ON_NOT_FLAG, LOAD_NPC = 
 ITEM, ITEM_HIGH, TEXT_WINDOW, MUSIC, BATTLE_BG, BOSS_BATTLE = 0x20, 0x21, 0x9E, 0x4B, 0x74, 0x53
 BATTLE_WON = 0xFF
 """The flag a boss battle leaves set when the party won (terrorwave's ``6A(FF-...)``)."""
-REWARD_TEXT = "<POSITION 02>You found a treasure!<END MESSAGE>"
 PLACEHOLDER_ITEM = 0x09
 """Miracle: what a reward gives until the Archipelago world writes its own item."""
+LEADER = 0x00
+"""Maxim; ``leader.set_leader`` makes it the leader in every script, these too."""
+GET_JINGLE, HOLD_ITEM, MOVE, WAIT, END_POSE = 0x33, 0x8C, 0x86, 0x49, 0x89
+HOLD_UP, HOLD_FRAMES = 0x40, 0xC8
+REWARD_POSITION = "<POSITION 06>"
+END_MESSAGE = b""
 
 
 def fixed_placement() -> dict[BossSpot, Boss]:
@@ -290,16 +302,74 @@ def _talk(spot: BossSpot, boss: Boss, flag: int, slot: int, *, final: bool) -> l
     else:
         won += [(0x34, [slot, BEATEN_SPRITE]), (0xA3, [slot, 0x86]), (0x37, [0x30])]
         for _ in range(spot.rewards):
-            won += [(TEXT_WINDOW, [_text(REWARD_TEXT)]), (ITEM, [PLACEHOLDER_ITEM, 1])]
+            won += [*_get_item(), (ITEM, [PLACEHOLDER_ITEM, 1])]
     won.append((MUSIC, [spot.map_bgm]))
     script += [Instruction(0x80 + i * 0x10, opcode, operands) for i, (opcode, operands) in enumerate(won)]
     script.append(Instruction(0x7FFF, END, []))
     return script
 
 
-def _text(text: str) -> list:
-    chunks, _ = decode_text(TEXT_WINDOW, encode_text(text), b"", b"")
+def _get_item() -> list[tuple[int, list]]:
+    """A story scene's item hand-over (as the crown's ``14-C-03``): the jingle, the leader holding the item up, a wait,
+    the "Gets ..." text box and the pose's end. The held sprite is the placeholder's (Iris-Dev#50 does the placed item's).
+    """
+    # TODO: create proper helper for this, in evenscripts.
+    return [
+        (MUSIC, [GET_JINGLE]),
+        (HOLD_ITEM, [LEADER, *(held_icon(Item.from_index(PLACEHOLDER_ITEM).sprite_index) or AP_HELD_ICON)]),
+        (MOVE, [LEADER, HOLD_UP]),
+        (WAIT, [HOLD_FRAMES]),
+        (TEXT_WINDOW, [reward_text()]),
+        (END_POSE, [LEADER]),
+        (WAIT, [0x00]),
+    ]
+
+
+def item_name(index: int) -> str:
+    """Item ``index``'s name in the active session."""
+    # TODO: Expose name on Item
+    read_file.seek(ItemNameObject.address + index * ItemNameObject.name_text)
+    return read_file.read(ItemNameObject.name_text).decode("ascii").strip()
+
+
+def reward_slot() -> bytes:
+    """The reward's text slot as the base patch writes it: "Gets <placeholder>.", padded to a grant slot's size."""
+    return base_text(f"Gets {item_name(PLACEHOLDER_ITEM)}.")
+
+
+def reward_text() -> list:
+    """The reward's ``9E`` text: its position, then :func:`reward_slot`."""
+    chunks, _ = decode_text(TEXT_WINDOW, encode_text(REWARD_POSITION) + reward_slot() + END_MESSAGE, b"", b"")
     return chunks
+
+
+def talk_script(npc: BossNpc) -> EventScript:
+    """``npc``'s talk script in the active session."""
+    map_event = MapEvent.from_index(npc.spot.map_index)
+    map_event.read()
+    return next(
+        script for event_list in map_event.event_lists for script in event_list.events
+        if _signature(npc.spot.map_index, script) == npc.signature
+    )
+
+
+def reward_text_slots(script: EventScript) -> list[tuple[int, int, int]]:
+    """(offset of the grant's item byte, offset of its text slot, slot size) per grant in ``script`` (a boss NPC's talk
+    script, or the orb check's) whose last ``9E`` before it holds :func:`reward_slot`. The slot follows the ``9E`` and
+    its position byte."""
+    slot = reward_slot() + END_MESSAGE
+    out = []
+    text = None
+    for instruction in script.instructions:
+        if instruction.opcode == TEXT_WINDOW:
+            text = instruction.line + 2
+        elif instruction.opcode == ITEM and text is not None:
+            if script.raw[text : text + len(slot)] != slot:
+                msg = f"Script {script.index:#x}: its reward text slot changed after the base patch made it."
+                raise ValueError(msg)
+            out.append((script.pointer + instruction.line + 1, script.pointer + text, len(slot) - len(END_MESSAGE)))
+            text = None
+    return out
 
 
 

@@ -14,6 +14,7 @@ from iris.structures.event_script.codec import render_text
 from iris.structures.event_script.containers import MapEvent, reset_map_events
 from iris.structures.event_script.event_patch import apply_event_patch, apply_event_patch_file, resolve_or_create
 from iris.structures.event_script.script import EventScript
+from iris.patches.open_world.bosses import reward_slot, reward_text_slots
 from iris.patches.open_world.leader import OPENING, TOWN_SPRITES, set_leader
 from iris.structures.character import party_flag_of
 from iris.structures.monster import Monster
@@ -133,6 +134,23 @@ def test_orb_check_grants_once(source: bytes) -> None:
     assert opcodes[0] == 0x15  # skip when flag 0x30 is set
     assert 0x20 in opcodes
     assert 0x1A in opcodes
+
+
+def test_orb_check_names_its_item(source: bytes) -> None:
+    """The orb hands its item over as a boss reward does: the hand-over and a "Gets ..." slot before the grant, the
+    map's music after it (Iris-Dev#96)."""
+    _open(source)
+    apply_open_world(["orb_check"])
+    reset_map_events()
+    MapEvent.from_index(0x44).read()
+    script = resolve_or_create("44-D-01")
+    opcodes = [ins.opcode for ins in script.instructions]
+    grant = opcodes.index(0x20)
+    assert opcodes[grant - 7 : grant + 1] == [0x4B, 0x8C, 0x86, 0x49, 0x9E, 0x89, 0x49, 0x20]
+    assert opcodes[grant + 1 : grant + 3] == [0x1A, 0x4B]
+    [(offset, _, size)] = reward_text_slots(script)
+    assert offset == script.pointer + script.instructions[grant].line + 1
+    assert size == len(reward_slot())
 
 
 def test_escapable_dungeons(source: bytes) -> None:

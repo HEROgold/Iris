@@ -21,7 +21,8 @@ reading the old bytes, which stay.
 Pickup lines that name the vanilla item are made neutral (:data:`NEUTRAL_LINES`).
 
 Grants with no "Gets" message (the Ear jewel ``26-A-01``, Dual Blade in ``E4-C-01``) are left as they are; ``05-*`` and
-``10-*`` grant nothing, so they aren't locations. Open world keeps none of these grants.
+``10-*`` grant nothing, so they aren't locations. Open world keeps none of these grants; its boss rewards and the
+orb check get slots of the same kind instead (``open_world.bosses.reward_slot``, Iris-Dev#96).
 """
 
 from dataclasses import dataclass

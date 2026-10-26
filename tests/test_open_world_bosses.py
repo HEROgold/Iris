@@ -12,9 +12,11 @@ from iris.helpers import files
 from iris.helpers.files import open_rom, session, use
 from iris.patches.HEROgold.scale_battles import REWARD_CALL, REWARD_CALLS, STAT_DERIVE_CALL
 from iris.patches.open_world import apply_open_world
+from iris.constants import AP_REMOTE_TEXT_SIZE
 from iris.patches.open_world.bosses import (
     BOSSES,
     DAOS,
+    PLACEHOLDER_ITEM,
     SPOTS,
     BOSS_SCALING_NONE,
     BOSS_SCALING_PARTY,
@@ -22,8 +24,13 @@ from iris.patches.open_world.bosses import (
     boss_monsters,
     fixed_placement,
     place_bosses,
+    reward_slot,
+    reward_text_slots,
     shuffled_placement,
+    talk_script,
 )
+from iris.patches.open_world.leader import set_leader
+from iris.structures.event_script.codec import render_text
 from iris.structures.event_script.containers import MapEvent, reset_map_events
 from iris.structures.event_script.event_patch import resolve_or_create
 from iris.structures.monster import Monster
@@ -79,6 +86,56 @@ def test_boss_npc_scripts(placed: list) -> None:
         load = MapEvent.from_index(npc.spot.map_index).npc_script.instructions
         assert any(ins.opcode == 0x15 and ins.operands[0] == npc.flag for ins in load)  # two spots can share a map
         assert (0x68, [npc.npc_slot, npc.boss.sprite]) in [(ins.opcode, ins.operands) for ins in load]
+
+
+def _get_item(talk: list, at: int) -> list:
+    """The hand-over before the grant at ``at``: (opcode, operands) of the seven instructions before it, the text box's
+    operands left out."""
+    return [(ins.opcode, ins.operands if ins.opcode != 0x9E else None) for ins in talk[at - 7 : at]]
+
+
+def test_boss_rewards_hand_the_item_over(placed: list) -> None:
+    """Each reward plays a story scene's hand-over: the jingle, Maxim holding up the item, "Gets Miracle." in a text
+    slot the world overwrites, then the grant; the map's music comes back at the end (Iris-Dev#96)."""
+    reset_map_events()
+    for npc in placed[:-1]:
+        talk = talk_script(npc).instructions
+        grants = [n for n, ins in enumerate(talk) if ins.opcode == 0x20]
+        assert len(grants) == npc.spot.rewards
+        for at in grants:
+            assert talk[at].operands == [PLACEHOLDER_ITEM, 1]
+            assert _get_item(talk, at) == [
+                (0x4B, [0x33]), (0x8C, [0x00, 0x0A, 0x1A]), (0x86, [0x00, 0x40]), (0x49, [0xC8]),
+                (0x9E, None), (0x89, [0x00]), (0x49, [0x00]),
+            ]
+            text = render_text(talk[at - 3].operands[0]).replace("<PAUSE 80>", "")
+            assert text == "<POSITION 06>Gets Miracle.<END MESSAGE>"
+        assert [(ins.opcode, ins.operands) for ins in talk[-2:]] == [(0x4B, [npc.spot.map_bgm]), (0x00, [])]
+
+
+def test_boss_reward_text_slots(placed: list) -> None:
+    """Every reward's text box is a slot that fits the longest message the world writes, next to its grant."""
+    reset_map_events()
+    slot = reward_slot()
+    assert len(slot) >= AP_REMOTE_TEXT_SIZE
+    for npc in placed[:-1]:
+        script = talk_script(npc)
+        slots = reward_text_slots(script)
+        assert len(slots) == npc.spot.rewards
+        for grant, text, size in slots:
+            assert size == len(slot)
+            assert script.raw[text - script.pointer : text - script.pointer + size + 1] == slot + b""
+            assert script.raw[grant - script.pointer] == PLACEHOLDER_ITEM
+    assert reward_text_slots(talk_script(placed[-1])) == []  # Daos gives nothing
+
+
+def test_leader_holds_up_the_boss_rewards(placed: list) -> None:
+    """``set_leader`` runs after the bosses, so the leader is the one who holds up their items."""
+    set_leader(3)
+    reset_map_events()
+    for npc in placed[:-1]:
+        talk = talk_script(npc).instructions
+        assert {ins.operands[0] for ins in talk if ins.opcode in {0x86, 0x8C}} == {3}  # 89 is not a leader operand
 
 
 def test_boss_flags_are_only_the_bosses(placed: list) -> None:

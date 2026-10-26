@@ -25,7 +25,8 @@ There is no map sprite for the AP logo: the map sprite table is full (its record
 and the logo is a one-frame item-sheet tile in the item palette. A remote item keeps the vanilla floor sprite.
 
 Open world drops these story grants; of its grants only the egg wishes ``9F-B-50`` and the Ancient Cave's ``F1-C-01``
-have an ``8C``, and neither is a location. Its base patch doesn't change.
+have an ``8C``, and neither is a location. Its boss rewards and the orb check (not grants of ``GRANTS``) hold up
+Miracle's icon whatever they give (``open_world.bosses._get_item``, Iris-Dev#96).
 """
 
 from dataclasses import dataclass
