@@ -126,8 +126,9 @@ def test_chest_text_reads_the_config_table(roms: list[tuple[bytes, bytes]]) -> N
     table = _long(address_to_lorom(AP_REMOTE_CHEST_TEXT_OFFSET))
     size = AP_REMOTE_CHEST_TEXT_COUNT * AP_REMOTE_CHEST_TEXT_ENTRY_SIZE
     for _, rom in roms:
-        # LDA table,x: the empty test and the copy of the first line, then the search for and copy of the second
-        assert _code(rom).count(bytes([0xBF]) + table) == 4
+        # LDA table,x: the empty test, the copy of the first line and the second line's length, then the search for
+        # and the glyphs of the second line
+        assert _code(rom).count(bytes([0xBF]) + table) == 5
         assert rom[AP_REMOTE_CHEST_TEXT_OFFSET : AP_REMOTE_CHEST_TEXT_OFFSET + size] == bytes(size)  # filled per seed
 
 
@@ -151,16 +152,37 @@ def test_remote_text() -> None:
 
 CHEST_WINDOW = 0x8EC286
 """``LDX #$E000`` .. the wait for the next frame: the chest's message window is drawn, waited on and closed."""
-CHEST_WINDOW_SIZE = 0x8EC2CA - CHEST_WINDOW
+CHEST_DRAW_HOOK = 0x8EC298
+"""Vanilla ``JSL $80C8D5``: the chest's message window."""
+CHEST_WINDOW_END = 0x8EC2CA
 
 
-def test_chest_text_shows_its_second_line_in_a_window_of_its_own(roms: list[tuple[bytes, bytes]]) -> None:
-    """The chest window draws one line: its glyph loop ($80:C7C2) skips the line break 03, so a second line ran on past
-    the window's edge (Iris-Dev#93). The first line ends at the 03; the second gets the vanilla window code again."""
+def test_chest_text_shows_both_lines_in_one_window(roms: list[tuple[bytes, bytes]]) -> None:
+    """The chest window sizes its frame for the line break 03 but draws one row of glyphs: its glyph loop ($80:C7C2)
+    skips the 03 (Iris-Dev#93). The first line is padded to the second's length and ends at the 03, so the window is
+    as wide as the longer line and two rows tall; after the window is drawn, the second line goes on its second row."""
     for vanilla, rom in roms:
         code = _code(rom)
-        window = _at(vanilla, CHEST_WINDOW, CHEST_WINDOW_SIZE)
-        assert window.startswith(bytes.fromhex("A200E08EB709"))  # LDX #$E000 : STX $09B7
-        assert window in code
-        assert bytes.fromhex("C903D002A900") in code  # CMP #$03 : BNE + : LDA #$00 (the first line's end)
-        assert bytes.fromhex("E8C903") in code  # INX : CMP #$03 (the second line's start)
+        draw = _target(rom, CHEST_DRAW_HOOK, JSL)
+        assert _in_region(draw)
+        assert _at(rom, draw, 4) == _at(vanilla, CHEST_DRAW_HOOK, 4)  # the overwritten JSL $80C8D5 runs first
+        # the rest of the window code is vanilla, and there is no second window
+        before, after = CHEST_DRAW_HOOK - CHEST_WINDOW, CHEST_WINDOW_END - CHEST_DRAW_HOOK - 4
+        assert _at(rom, CHEST_WINDOW, before) == _at(vanilla, CHEST_WINDOW, before)
+        assert _at(rom, CHEST_DRAW_HOOK + 4, after) == _at(vanilla, CHEST_DRAW_HOOK + 4, after)
+        assert code.count(_at(vanilla, CHEST_DRAW_HOOK, 4)) == 1  # $80:C8D5 is called once
+        # the first line: padded with spaces, then 03 and 00
+        assert bytes.fromhex("C903F0") in code  # CMP #$03 : BEQ (the first line's end)
+        assert bytes.fromhex("A9209900E0") in code  # LDA #$20 : STA $E000,y
+        assert bytes.fromhex("A9039900E0C8A9009900E0") in code  # LDA #$03 : STA $E000,y : INY : LDA #$00 : STA
+        # the second line: found after its 03 (a one-line entry ends at its 00 first), glyphs into line 1's buffer
+        assert bytes.fromhex("E8C903F0") in code  # INX : CMP #$03 : BEQ
+        assert bytes.fromhex("A900D48DB109") in code  # LDA #$D400 : STA $09B1
+        assert bytes.fromhex("8DAF099CB009DA5A22C2C780") in code  # STA $09AF : STZ $09B0 : PHX : PHY : JSL $80C7C2
+        # its tilemap row, as $80:C5DD maps the first
+        assert bytes.fromhex("AF89D07F29FF00A8AF85D07F18698000AA") in code  # Y = width, X = $7FD085 + $80
+        assert bytes.fromhex("A940219F42307E1A9F82307E") in code  # LDA #$2140 : STA $7E3042,x : INC : STA $7E3082,x
+        assert _at(vanilla, 0x80C606, 0xE) == bytes.fromhex("09002185549F42307E1A9F82307E")
+        # both lines' glyphs uploaded ($0800 bytes from $7E:D000 to VRAM $1800), and the tilemap
+        assert bytes.fromhex("A900088F054300") in code
+        assert bytes.fromhex("A9418F750000A9088F740000") in code
