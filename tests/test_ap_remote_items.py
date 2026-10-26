@@ -126,7 +126,8 @@ def test_chest_text_reads_the_config_table(roms: list[tuple[bytes, bytes]]) -> N
     table = _long(address_to_lorom(AP_REMOTE_CHEST_TEXT_OFFSET))
     size = AP_REMOTE_CHEST_TEXT_COUNT * AP_REMOTE_CHEST_TEXT_ENTRY_SIZE
     for _, rom in roms:
-        assert _code(rom).count(bytes([0xBF]) + table) == 2  # LDA table,x: the empty test, then the copy
+        # LDA table,x: the empty test and the copy of the first line, then the search for and copy of the second
+        assert _code(rom).count(bytes([0xBF]) + table) == 4
         assert rom[AP_REMOTE_CHEST_TEXT_OFFSET : AP_REMOTE_CHEST_TEXT_OFFSET + size] == bytes(size)  # filled per seed
 
 
@@ -146,3 +147,20 @@ def test_remote_text() -> None:
     entry = world.remote_chest_entry("x" * 40, "y" * 40, AP_REMOTE_CHEST_TEXT_ENTRY_SIZE)
     assert len(entry) == AP_REMOTE_CHEST_TEXT_ENTRY_SIZE
     assert entry[AP_REMOTE_TEXT_SIZE:] == bytes(AP_REMOTE_CHEST_TEXT_ENTRY_SIZE - AP_REMOTE_TEXT_SIZE)
+
+
+CHEST_WINDOW = 0x8EC286
+"""``LDX #$E000`` .. the wait for the next frame: the chest's message window is drawn, waited on and closed."""
+CHEST_WINDOW_SIZE = 0x8EC2CA - CHEST_WINDOW
+
+
+def test_chest_text_shows_its_second_line_in_a_window_of_its_own(roms: list[tuple[bytes, bytes]]) -> None:
+    """The chest window draws one line: its glyph loop ($80:C7C2) skips the line break 03, so a second line ran on past
+    the window's edge (Iris-Dev#93). The first line ends at the 03; the second gets the vanilla window code again."""
+    for vanilla, rom in roms:
+        code = _code(rom)
+        window = _at(vanilla, CHEST_WINDOW, CHEST_WINDOW_SIZE)
+        assert window.startswith(bytes.fromhex("A200E08EB709"))  # LDX #$E000 : STX $09B7
+        assert window in code
+        assert bytes.fromhex("C903D002A900") in code  # CMP #$03 : BNE + : LDA #$00 (the first line's end)
+        assert bytes.fromhex("E8C903") in code  # INX : CMP #$03 (the second line's start)

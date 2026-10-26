@@ -6,8 +6,11 @@
 ; text buffer at $7E:E000, which is shown; then $8E:C2CA..$8E:C2E2 hands the item over through the item-get menu
 ; ($82:E746, menu 4, which adds $09CF to the inventory). The caller ($8E:C199) sets the chest's opened bit when $09CF/$09D0
 ; come back zero. For the AP item:
-;   - after the vanilla text is built, the chest's entry in the remote-text table (config bank) replaces it, if the
-;     apworld wrote one;
+;   - after the vanilla text is built, the first line of the chest's entry in the remote-text table (config bank)
+;     replaces it, if the apworld wrote one;
+;   - the chest's message window ($80:C8D5) draws one line only: its glyph loop ($80:C7C2) skips the line break 03, so a
+;     second line ran on past the window's edge (Iris-Dev#93). The entry's second line, after its 03, gets a window of
+;     its own once the first one closes, drawn and waited on as $8E:C286..$8E:C2C8 do;
 ;   - the item-get menu is skipped through $8E:C2DC, which zeroes $09CF/$09D0, so the opened bit is still set (the
 ;     Ancient Cave patch skips the same way).
 ; Received items (rx.asm) enter at $8E:C1EF and are never the AP item.
@@ -16,7 +19,7 @@
 ; the same item-get menu. For the AP item the menu is skipped; the script's own text and flags run as before.
 ;
 ; Defines: !code / !code_end (apply_asm_patch's code_region), !ap_item, !table (SNES address of the remote chest
-; texts), !entry_size, !chest_count.
+; texts), !entry_size, !chest_count, !newline (the text code that breaks a line).
 
 lorom
 
@@ -67,7 +70,12 @@ ChestText:
     ldy #$0000
 .copy:
     lda.l !table,x
+    cmp #!newline           ; the first line ends here; ChestGive shows the second
+    bne +
+    lda #$00
++:
     sta $E000,y
+    cmp #$00
     beq .copied
     inx
     iny
@@ -92,7 +100,88 @@ ChestGive:
     lda $7FD4EF             ; (overwritten instruction)
     jml $8EC2D0
 .skip:
+    jsr ChestSecondLine
     jml $8EC2DC             ; no item-get menu; $09CF/$09D0 = 0, so the caller sets the opened bit
+
+; m=1, x=0, the first window closed. The chest entry's second line, if it has one, in a window of its own.
+ChestSecondLine:
+    rep #$20
+    lda $7FD4F1             ; the chest index, as in ChestText
+    cmp.w #!chest_count
+    sep #$20
+    bcc +
+    rts
++:
+    rep #$20
+    asl                     ; index * 48
+    asl
+    asl
+    asl
+    pha
+    asl
+    clc
+    adc $01,s
+    tax
+    pla
+    sep #$20
+    ldy.w #!entry_size
+.find:
+    lda.l !table,x
+    beq .none               ; one line only (or no entry)
+    inx
+    cmp #!newline
+    beq .found
+    dey
+    bne .find
+.none:
+    rts
+.found:
+    phb
+    lda #$7E
+    pha
+    plb
+    ldy #$0000
+.copy:
+    lda.l !table,x
+    sta $E000,y
+    beq .copied
+    inx
+    iny
+    cpy.w #!entry_size-1
+    bne .copy
+    lda #$00
+    sta $E000,y
+.copied:
+    plb
+    ldx #$E000              ; $8E:C286..$8E:C2C8: draw $7E:E000 in the chest's window, wait, close it
+    stx $09B7
+    lda #$7E
+    sta $09B9
+    ldx #$0440
+    stx $125D
+    phb
+    jsl $80C8D5
+    lda #$C4
+    sta $7FD0C1
+    plb
+    lda #$01
+    tsb $0622
+    stz $42
+.wait:
+    jsl $838192
+    lda $42
+    cmp #$C8
+    bcc .wait
+    lda #$01
+    trb $0622
+    lda $099D
+    jsl $80969F
+    jsl $838E66
+    lda $40
+.frame:
+    cmp $40
+    beq .frame
+    rts
 
 ; m=1, x=0
 GrantGive:
